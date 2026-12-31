@@ -1,6 +1,6 @@
 # Easy!Appointments LAB — paquet YunoHost de préproduction OWAVI
 
-Ce paquet est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code applicatif est fixé au commit CalDAV testé `6f85f2b13d00e1091eb1f4537b18b75f75c6c743` de `pandor789/easyappointments`. Le paquet ne désactive pas la protection SSRF.
+Ce paquet est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code applicatif est fixé au commit CalDAV testé `529d197922b72ec2df5abdbccdeb5f19d601c863` de `pandor789/easyappointments`. Le paquet ne désactive pas la protection SSRF.
 
 ## Périmètre et précautions
 
@@ -16,11 +16,11 @@ Ce paquet est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](h
 La release LAB a été publiée et son checksum SHA-256 est fixé dans `manifest.toml`.
 Ne pas utiliser le paquet de production pour cette installation.
 
-Ce dépôt contient uniquement le paquet YunoHost, séparé du fork applicatif. Dans le webadmin YunoHost, choisir Applications → Installer → application personnalisée, puis saisir l'URL `https://github.com/pandor789/easyappointments-lab_ynh`. Choisir un domaine dédié et conserver l'accès admins.
+Cette branche candidate contient uniquement le paquet YunoHost, séparé du fork applicatif. Dans le webadmin YunoHost, choisir Applications → Installer → application personnalisée, puis saisir l'URL `https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-central-v2`. Choisir un domaine dédié et conserver l'accès admins.
 Exemple équivalent en SSH après avoir créé le domaine `rdv-test.owavi.com` :
 
 ```bash
-sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh \
+sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-central-v2 \
   -a "domain=rdv-test.owavi.com&init_main_permission=admins&language=french"
 ```
 
@@ -38,6 +38,29 @@ sudo systemctl status easyappointments-lab-sync.timer easyappointments-lab-notif
 
 La commande systemctl status peut renvoyer un code non nul si les unités sont
 inactives, ce qui est attendu à ce stade.
+
+
+## Mise à niveau du LAB existant (1.6.1~ynh2)
+
+Cette version supprime la promotion Premium du menu et de la page À propos, et centralise la configuration dans Paramètres → Intégrations → Baïkal / CalDAV. La découverte des calendriers, le test de l'accès, l'état du dernier cycle réussi, les files d'attente et conflits, la synchronisation manuelle et la déconnexion sont regroupés au même endroit. Un calendrier par prestataire ; les événements externes sont des indisponibilités, pas des rendez-vous clients. Les protections réseau et les garde-fous du LAB restent en place.
+
+Après vérification de l'identité de l'instance et de la sauvegarde, mettre à jour uniquement le LAB :
+
+```bash
+sudo yunohost app info easyappointments-lab
+sudo yunohost backup create --apps easyappointments-lab
+sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-central-v2
+```
+
+Ne pas ignorer la sauvegarde de sécurité de YunoHost. Le script conserve `config.php`, `storage/`, `application/config/email.php` et la base lab. Il suspend les workers et enlève leur approbation : réactiver uniquement après validation avec un calendrier Baïkal de test, des données fictives et un SMTP de test si nécessaire. Actualiser le cache du navigateur après la mise à niveau. Aucun déploiement sur le serveur réel n'a été exécuté.
+
+### Validation de la version candidate
+
+- [CI PHP 8.2/8.3/8.4 et compilation frontend](https://github.com/pandor789/easyappointments/actions/runs/53028753944) : réussies.
+- [Baïkal, PHP 8.5, 0.10.1/0.13.1, Basic/Digest](https://github.com/pandor789/easyappointments/actions/runs/53028753949) : quatre scénarios réussis, notamment parcours réel HTTP administratif, synchronisation des deux côtés, blocage des conflits et reprise sur indisponibilité.
+- [Compilation de la release candidate](https://github.com/pandor789/easyappointments/actions/runs/53028971377) : archive contrôlée, fichiers minifiés et dépendances incluses, SHA-256 fixé au manifeste.
+
+Les interactions dans un vrai navigateur, les particularités Nginx/SSO de votre Baïkal YunoHost et l'upgrade au sein de YunoHost restent à vérifier sur l'instance de test. L'ancienne validation ci-dessous est historique et non une validation de cette release.
 
 ## Activer les tâches de test
 
@@ -93,7 +116,7 @@ vérifier le DNS, le certificat, les permissions, le parcours navigateur, le SMT
 Baïkal. Ne pas ouvrir le LAB aux visiteurs tant que les tests internes ne sont pas
 terminés. Aucune migration de données réelles n'est prévue.
 
-### Validation du ZIP publié
+### Historique : validation du ZIP initial
 
 [Exécution GitHub Actions 50699430652](https://github.com/pandor789/easyappointments/actions/runs/50699430652) :
 contrôles d'isolation réussis ; PHP 8.5.14, 130 tests / 191 assertions sans échec,
