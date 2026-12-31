@@ -16,9 +16,14 @@ ynh_setup_source --dest_dir="$install_dir" --full_replace=1 --keep="config.php s
 
 chmod -R 770 "$install_dir/storage"
 
+# ynh_setup_source reapplies the manifest group permissions, including to kept files.
+# Restore the private permissions of credentials before starting migration.
+chown "$app:$app" "$install_dir/config.php" "$install_dir/application/config/email.php"
+chmod 600 "$install_dir/config.php" "$install_dir/application/config/email.php"
+
 pushd "$install_dir"
 	# Never run migrations as root, or against the production credentials.
-    ynh_exec_as "$app" php"$php_version" "$install_dir/index.php" console migrate
+    ynh_exec_as_app php"$php_version" "$install_dir/index.php" console migrate
 popd
 
 #=================================================

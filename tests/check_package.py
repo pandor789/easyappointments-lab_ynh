@@ -10,7 +10,7 @@ assert manifest["integration"]["multi_instance"] is False
 assert manifest["install"]["init_main_permission"]["default"] == "admins"
 assert manifest["resources"]["database"]["type"] == "mysql"
 assert "php8.5" in manifest["resources"]["apt"]["packages"]
-assert manifest["version"] == "1.6.1~ynh3"
+assert manifest["version"] == "1.6.1~ynh4"
 assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-baikal-central-529d197/ea-lab-529d197.zip"
 assert manifest["resources"]["sources"]["main"]["sha256"] == "110f0305b0743bd3aa4cd02d055c9115086a2b36ac3f110a50b9addb2271f975"
 config = (root / "conf/config.php").read_text()
@@ -68,6 +68,20 @@ ynh_mysql_dump_db() { printf 'LAB TEST SQL\n'; }
 ynh_mysql_db_shell() { cat > "$TEST_RESTORED_SQL"; }
 ynh_systemctl() { :; }
 ynh_config_add() { :; }
+ynh_config_add_nginx() { :; }
+ynh_config_add_phpfpm() { :; }
+ynh_setup_source() { printf '%s\n' "$@" > "$TEST_SETUP"; }
+# Match the documented helper of YunoHost 12.1.46, helpers 2.1. Intercept sudo
+# below, so nothing is executed on the host as a different user.
+ynh_exec_as_app() {
+    sudo -u "$app" env PATH="$PATH" COREPACK_ENABLE_DOWNLOAD_PROMPT="0" NPM_CONFIG_UPDATE_NOTIFIER="false" "$@"
+}
+sudo() { printf '%s\n' "$@" > "$TEST_MIGRATION"; }
+php8.5() { return 97; }
+chmod() { printf '%s\n' "$*" >> "$TEST_MODE"; }
+chown() { printf '%s\n' "$*" >> "$TEST_OWNER"; }
+pushd() { :; }
+popd() { :; }
 systemctl() { :; }
 rm() { :; }
 ''')
@@ -77,7 +91,11 @@ rm() { :; }
                db_user="easyappointments_lab", php_version="8.5",
                TEST_HELPERS=str(helpers),
                TEST_TRACE=str(path / "trace"),
-               TEST_RESTORED_SQL=str(path / "restored.sql"))
+               TEST_RESTORED_SQL=str(path / "restored.sql"),
+               TEST_SETUP=str(path / "setup"),
+               TEST_MIGRATION=str(path / "migration"),
+               TEST_MODE=str(path / "mode"),
+               TEST_OWNER=str(path / "owner"))
     shutil.copyfile(common, scripts / "_common.sh")
     for action in ("backup", "restore"):
         source = (root / "scripts" / action).read_text()
@@ -90,6 +108,29 @@ rm() { :; }
     assert (path / "restored.sql").read_text() == "LAB TEST SQL\n"
     assert (path / "trace").read_text().splitlines().count(
         "/var/www/easyappointments-lab") == 2
+    # Execute the upgrade script with the actual helper signature (not the older
+    # ynh_exec_as), and verify the migration runs as the LAB system account.
+    source = (root / "scripts" / "upgrade").read_text()
+    assert 'ynh_exec_as "$app"' not in source
+    (scripts / "upgrade").write_text(source.replace(
+        "source /usr/share/yunohost/helpers", 'source "$TEST_HELPERS"'))
+    subprocess.run(["bash", "-eu", str(scripts / "upgrade")],
+                   cwd=scripts, env=env, check=True)
+    command = (path / "migration").read_text().splitlines()
+    assert command[:3] == ["-u", "easyappointments-lab", "env"]
+    assert command[6:] == [
+        "php8.5", "/var/www/easyappointments-lab/index.php", "console", "migrate"]
+    assert "--keep=config.php storage/ application/config/email.php" in (
+        path / "setup").read_text().splitlines()
+    assert "600 /var/www/easyappointments-lab/config.php /var/www/easyappointments-lab/application/config/email.php" in (
+        path / "mode").read_text().splitlines()
+    assert "easyappointments-lab:easyappointments-lab /var/www/easyappointments-lab/config.php /var/www/easyappointments-lab/application/config/email.php" in (
+        path / "owner").read_text().splitlines()
+    migration_before = (path / "migration").read_bytes()
+    result = subprocess.run(["bash", "-eu", str(scripts / "upgrade")],
+                            cwd=scripts, env=dict(env, db_name="easyappointments"))
+    assert result.returncode != 0 and (path / "migration").read_bytes() == migration_before
+    print("PACKAGE_UPGRADE_HELPERS_21_OK: migration as isolated LAB account and private credentials")
     # Missing common helper must fail before attempting any backup work.
     (scripts / "_common.sh").unlink()
     trace_before = (path / "trace").read_text()

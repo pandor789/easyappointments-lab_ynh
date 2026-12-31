@@ -3,7 +3,7 @@ id = "easyappointments-lab"
 name = "Easy!Appointments LAB"
 description.en = "Isolated OWAVI staging instance for CalDAV synchronization"
 description.fr = "Instance de préproduction OWAVI isolée pour la synchronisation CalDAV"
-version = "1.6.1~ynh3"
+version = "1.6.1~ynh4"
 maintainers = ["pandor789"]
 
 [upstream]
