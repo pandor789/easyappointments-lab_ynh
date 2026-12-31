@@ -40,7 +40,9 @@ La commande systemctl status peut renvoyer un code non nul si les unités sont
 inactives, ce qui est attendu à ce stade.
 
 
-## Mise à niveau du LAB existant (1.6.1~ynh2)
+## Mise à niveau du LAB existant (1.6.1~ynh3)
+
+**Correctif de packaging :** les scripts chargent désormais `_common.sh` relativement à leur propre chemin, y compris lorsque YunoHost lance backup/restore depuis le répertoire de données de l’archive. Si le LAB ancien échoue avant l’upgrade avec `./_common.sh: No such file or directory`, corriger d’abord ce chargement dans les scripts déjà installés (backup et restore au minimum), avant de créer la sauvegarde. Ne jamais contourner la sauvegarde de sécurité.
 
 Cette version supprime la promotion Premium du menu et de la page À propos, et centralise la configuration dans Paramètres → Intégrations → Baïkal / CalDAV. La découverte des calendriers, le test de l'accès, l'état du dernier cycle réussi, les files d'attente et conflits, la synchronisation manuelle et la déconnexion sont regroupés au même endroit. Un calendrier par prestataire ; les événements externes sont des indisponibilités, pas des rendez-vous clients. Les protections réseau et les garde-fous du LAB restent en place.
 
