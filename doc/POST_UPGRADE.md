@@ -3,3 +3,7 @@ Existing task choices are retained. Previously active tasks can resume immediate
 On rdv-test.owavi.com the YunoHost profile now displays rdv@owavi.com by default. The SMTP envelope and technical account are unchanged. Existing external relay settings take precedence.
 
 Open **Settings → Mail and notifications**. Check the preview and reply address. **Test and save sender** sends a test to your account and saves the profile upon acceptance, keeping task choices unchanged. Use **Test delivery to another mailbox** for a separate external check. Wait one minute between tests.
+
+In **Calendar → Appointment list**, check customer and provider mail separately. Relay acceptance does not guarantee inbox delivery. Review pending jobs before enabling the notification queue. All eligible jobs may resume. SMTP tests can succeed while the queue is paused.
+
+For an upcoming appointment, open the editor, save any changes, then use the resend action. Check the time and addresses and select the customer, the provider or both. Confirmation submits mail immediately even if the queue is paused.
