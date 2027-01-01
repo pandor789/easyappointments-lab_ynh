@@ -1,4 +1,4 @@
-La commande Vider l’agenda propose aussi Protégés uniquement et Tous les rendez-vous. Les copies incertaines restent sur les calendriers externes. Seules les copies Baïkal vérifiées indiquées dans le détail sont retirées lors de la synchronisation. Les clients concernés par des annulations à venir restent notifiés selon les dérogations confirmées.
+Dans Paramètres → Gestion des données, la commande Vider les rendez-vous Easy!Appointments propose un aperçu global. Les clients et paramètres sont conservés. Les nouveaux UID identifient cette installation. Seules les copies Baïkal vérifiées, anciennes ou nouvelles, sont retirées après confirmation et synchronisation. La mise à jour ne vide aucun agenda.
 
 Le Gestionnaire de RDV est à jour. La configuration de messagerie a été conservée. Les tâches automatiques restent désactivées après la mise à jour.
 

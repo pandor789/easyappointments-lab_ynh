@@ -48,7 +48,13 @@ jobs:
               assert required <= names, required - names
               assert {"application/libraries/Mail_attempt.php","application/migrations/075_create_mail_attempts.php","application/controllers/Mail_center.php","application/views/pages/mail_center.php"} <= names
               assert b"mail_center" in archive.read("application/views/components/settings_nav.php")
-              assert b"~ynh19" in archive.read("application/config/app.php")
+              assert b"~ynh20" in archive.read("application/config/app.php")
+              assert b"clear_reservations" in archive.read("assets/js/pages/data_maintenance.min.js")
+              assert b"ea-reset" in archive.read("application/views/pages/data_maintenance.php")
+              assert b"clear_reservations" in archive.read("application/controllers/Data_maintenance.php")
+              assert b"rdv_calendar_instance_v2" in archive.read("application/libraries/Caldav_journal.php")
+              assert b"X-EA-INSTANCE" in archive.read("application/libraries/Caldav_sync.php")
+              assert b"Caldav_journal::eventUid" in archive.read("application/libraries/Ics_file.php")
               assert b"ack_protected" in archive.read("assets/js/pages/provider_agenda.min.js")
               assert b"rdv-mode" in archive.read("application/views/components/provider_agenda.php")
               assert b"ack_protected" in archive.read("application/controllers/Data_maintenance.php")
