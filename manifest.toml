@@ -3,7 +3,7 @@ id = "easyappointments-lab"
 name = "Easy!Appointments LAB"
 description.en = "Isolated OWAVI staging instance for Baikal and read-only Outlook calendars"
 description.fr = "Instance de préproduction OWAVI isolée pour Baïkal et Outlook en lecture seule"
-version = "1.6.1~ynh20"
+version = "1.6.1~ynh21"
 maintainers = ["pandor789"]
 
 [upstream]
@@ -39,8 +39,8 @@ ram.runtime = "100M"
 
 [resources]
     [resources.sources.main]
-    url = "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-identity-a659429/ea-lab-a659429.zip"
-    sha256 = "3822c1508a1cd4f9fa76a3f10a01758cdf493becb86cdc834f097ae44f70730f"
+    url = "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-reset-61b8138/ea-lab-61b8138.zip"
+    sha256 = "047ff19dfb4a3d884d655951eee74032c7d5a0dc556b5f52a03c5b07934d28b5"
     in_subdir = false
 
     [resources.system_user]
