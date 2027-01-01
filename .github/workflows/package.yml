@@ -35,5 +35,8 @@ jobs:
               assert "config.php" not in names and "application/controllers/Baikal_acceptance.php" not in names
               assert b"held_inventory" in archive.read("assets/js/http/caldav_settings_http_client.min.js")
               assert b"held-review-load" in archive.read("application/views/pages/caldav_settings.php")
+              assert b"held-review-all" in archive.read("application/views/pages/caldav_settings.php")
+              assert b"projection_exact" in archive.read("application/libraries/Caldav_held_review.php")
+              assert b"held-review-plan-summary" in archive.read("assets/js/pages/caldav_settings.min.js")
           print("PINNED_LAB_ARCHIVE_OK")
           PY
