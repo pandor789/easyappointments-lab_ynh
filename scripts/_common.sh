@@ -102,3 +102,20 @@ lab_check_kept_config() {
         }
     ' -- "$install_dir/config.php" "$domain" "$db_name" "$db_user"
 }
+
+# Systemd owns the clocks. Per-task choices live in the app, outside the web server's privileges.
+lab_start_timers() {
+    lab_guard || return 1
+    lab_database_guard || return 1
+    systemctl enable --now "$app-sync.timer" "$app-outlook.timer" "$app-notifications.timer" || return 1
+}
+
+lab_refresh_mail_defaults() {
+    local mail_file="$install_dir/application/config/email.php"
+    # Replace only the byte-identical disabled template previously shipped by this package.
+    # An administrator's hand-written file must survive upgrades without being executed as root.
+    if [[ -f "$mail_file" && ! -L "$mail_file" ]] &&
+        [[ "$(sha256sum -- "$mail_file" | cut -d' ' -f1)" == d0634940d45058dd02612e280c48a4ad51af40df38b093f8b094cd12ec13fec5 ]]; then
+        ynh_config_add --template="email.php" --destination="$mail_file" || return 1
+    fi
+}

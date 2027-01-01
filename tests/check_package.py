@@ -17,12 +17,13 @@ assert "location = __PATH__/index.php/calendar_feed/read {" in nginx
 assert "access_log off;" in nginx.split("location = __PATH__/index.php/calendar_feed/read {", 1)[1].split("}", 1)[0]
 assert "alias __INSTALL_DIR__/index.php;" in nginx.split("location = __PATH__/index.php/calendar_feed/read {", 1)[1].split("}", 1)[0]
 assert "php8.5" in manifest["resources"]["apt"]["packages"]
-assert manifest["version"] == "1.6.1~ynh23"
-assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-cancel-6ef1035/ea-lab-6ef1035.zip"
-assert manifest["resources"]["sources"]["main"]["sha256"] == "b90e1305cdbff02b226633135794b1db1541c5b1e0381224528d8e0d98b1d0ac"
+assert manifest["version"] == "1.6.1~ynh24"
+assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-operations-8392f46/ea-lab-8392f46.zip"
+assert manifest["resources"]["sources"]["main"]["sha256"] == "aa7b3cf15aabae3ce01768a7d095fdfeeece194c19d245c7ac157a52d4c4c2c2"
 config = (root / "conf/config.php").read_text()
 assert "__DB_NAME__" in config and "__DB_USER__" in config and "__DB_PWD__" in config
-assert "'mail.invalid'" in (root / "conf/email.php").read_text()
+smtp=(root / "conf/email.php").read_text()
+assert "127.0.0.1" in smtp and " = 25;" in smtp and "mail.invalid" not in smtp
 common = root / "scripts/_common.sh"
 for p in (root / "scripts").iterdir():
     subprocess.run(["bash", "-n", str(p)], check=True)
@@ -41,22 +42,21 @@ for database, success in [("easyappointments", False), ("easyappointments_lab", 
                        env={"db_name": database, "db_user": database})
     assert (p.returncode == 0) == success
 install = (root / "scripts/install").read_text()
-assert "lab_install_workers" in install and "enable --now" not in install
+assert "lab_install_workers" in install and "lab_start_timers" in install
 assert "console install" not in install
 assert "console migrate fresh" not in (root / "scripts/upgrade").read_text()
 for worker, seconds in [("sync", 60), ("notifications", 15), ("outlook", 300)]:
     service = (root / f"conf/{worker}.service").read_text()
     timer = (root / f"conf/{worker}.timer").read_text()
     assert "User=__APP__" in service
-    marker = "outlook-approved" if worker == "outlook" else "workers-approved"
-    assert f"ConditionPathExists=/etc/yunohost/apps/__APP__/{marker}" in service
+    assert f"console scheduled {worker}" in service and "ConditionPathExists" not in service
     assert f"Unit=__APP__-{worker}.service" in timer
     assert f"OnUnitInactiveSec={seconds}s" in timer
     if worker == "outlook":
-        assert "console outlook_sync" in service and "console sync" not in service
+        assert "console scheduled outlook" in service and "console sync" not in service
 assert 'for worker in sync notifications outlook; do' in common.read_text()
 assert '/etc/yunohost/apps/$app/outlook-approved' in common.read_text()
-print("PACKAGE_ISOLATION_OK: separate identity, database guard, production domain guard, disabled workers, syntax and manifest")
+print("PACKAGE_ISOLATION_OK: separate identity, database guard, production domain guard, automatic timers, syntax and manifest")
 
 # YunoHost 12.1 runs backup and restore from the archive data directory, not
 # from the scripts directory. Execute the real entrypoints under that layout.
@@ -124,6 +124,17 @@ rm() { :; }
                TEST_MIGRATION=str(path / "migration"),
                TEST_MODE=str(path / "mode"),
                TEST_OWNER=str(path / "owner"))
+
+    # Regression: migrate only the exact old package template. A custom file remains untouched.
+    probe = path / "profile/application/config/email.php"
+    probe.parent.mkdir(parents=True)
+    for payload, replaced in [('<?php defined(\'BASEPATH\') or exit(\'No direct script access allowed\');\n\n// Staging: fail closed until the operator explicitly configures a test SMTP sink.\n$config[\'useragent\'] = \'Easy!Appointments LAB\';\n$config[\'protocol\'] = \'smtp\';\n$config[\'mailtype\'] = \'html\';\n$config[\'smtp_host\'] = \'mail.invalid\';\n$config[\'smtp_port\'] = 2525;\n$config[\'smtp_auth\'] = false;\n$config[\'smtp_crypto\'] = \'\';\n$config[\'smtp_debug\'] = 0;\n$config[\'from_address\'] = \'lab@example.invalid\';\n$config[\'reply_to\'] = \'lab@example.invalid\';\n$config[\'crlf\'] = "\\r\\n";\n$config[\'newline\'] = "\\r\\n";\n',True), ("custom settings",False)]:
+        probe.write_text(payload)
+        runner = 'source "$1"; ynh_config_add() { cp "$TEMPLATE" "$install_dir/application/config/email.php"; }; lab_refresh_mail_defaults'
+        subprocess.run(["bash","-eu","-c",runner,"check",str(common)],check=True,
+            env=dict(env,install_dir=str(path/"profile"),TEMPLATE=str(root/"conf/email.php")))
+        assert probe.read_text()==(smtp if replaced else payload)
+    print("SMTP_TEMPLATE_OK: migrated known placeholder and preserved custom profile")
     shutil.copyfile(common, scripts / "_common.sh")
     for action in ("backup", "restore"):
         source = (root / "scripts" / action).read_text()
@@ -145,6 +156,7 @@ rm() { :; }
     subprocess.run(["bash", "-eu", str(scripts / "upgrade")],
                    cwd=scripts, env=env, check=True)
     trace = (path / "trace").read_text().splitlines()
+    assert 'enable --now easyappointments-lab-sync.timer easyappointments-lab-outlook.timer easyappointments-lab-notifications.timer' in trace[trace.index('wait'):]
     assert trace.count('wait') == 1, trace
     before_wait = trace[:trace.index('wait')]
     for worker in ('notifications','sync','outlook'):

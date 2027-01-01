@@ -48,7 +48,13 @@ jobs:
               assert required <= names, required - names
               assert {"application/libraries/Mail_attempt.php","application/migrations/075_create_mail_attempts.php","application/controllers/Mail_center.php","application/views/pages/mail_center.php"} <= names
               assert b"mail_center" in archive.read("application/views/components/settings_nav.php")
-              assert b"~ynh23" in archive.read("application/config/app.php")
+              assert b"~ynh24" in archive.read("application/config/app.php")
+              assert b"rdv-activate" in archive.read("application/views/components/rdv_operations.php")
+              assert b"Rdv_operations::seal" in archive.read("application/controllers/Mail_center.php")
+              assert b"Move_history::record" in archive.read("application/controllers/Caldav.php")
+              assert b"function scheduled" in archive.read("application/controllers/Console.php")
+              assert b"move_id" in archive.read("application/migrations/077_create_rdv_operations.php")
+              assert b"rdv-relay-mode" in archive.read("assets/js/pages/rdv_operations.js")
               assert b"applyConfirmedRemovals" in archive.read("application/controllers/Caldav.php")
               assert b"erase-all-customers" in archive.read("application/views/pages/customers.php")
               assert b"erase_customers" in archive.read("assets/js/pages/customers.js")
