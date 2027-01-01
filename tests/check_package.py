@@ -17,9 +17,9 @@ assert "location = __PATH__/index.php/calendar_feed/read {" in nginx
 assert "access_log off;" in nginx.split("location = __PATH__/index.php/calendar_feed/read {", 1)[1].split("}", 1)[0]
 assert "alias __INSTALL_DIR__/index.php;" in nginx.split("location = __PATH__/index.php/calendar_feed/read {", 1)[1].split("}", 1)[0]
 assert "php8.5" in manifest["resources"]["apt"]["packages"]
-assert manifest["version"] == "1.6.1~ynh16"
-assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-agenda-843fcd1/ea-lab-843fcd1.zip"
-assert manifest["resources"]["sources"]["main"]["sha256"] == "1582de979e2473ab084e42bc83db9416c142171d2c6a0f9f9c6a0762c7bc9a76"
+assert manifest["version"] == "1.6.1~ynh17"
+assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-mail-07f7d91/ea-lab-07f7d91.zip"
+assert manifest["resources"]["sources"]["main"]["sha256"] == "7ac923c856485b2509e4e7cbd06f685f08cad097b0cdc91848f20bdb454bb038"
 config = (root / "conf/config.php").read_text()
 assert "__DB_NAME__" in config and "__DB_USER__" in config and "__DB_PWD__" in config
 assert "'mail.invalid'" in (root / "conf/email.php").read_text()
@@ -95,7 +95,22 @@ chmod() { printf '%s\n' "$*" >> "$TEST_MODE"; }
 chown() { printf '%s\n' "$*" >> "$TEST_OWNER"; }
 pushd() { :; }
 popd() { :; }
-systemctl() { :; }
+systemctl() {
+    printf '%s\n' "$*" >> "$TEST_TRACE"
+    case "$1 ${2:-} ${3:-}" in
+      "show -p LoadState") echo loaded ;;
+      "show -p ActiveState")
+        if [[ ${FAIL_INSPECTION:-0} == 1 ]]; then return 1; fi
+        if [[ $5 == *-notifications.service && ! -e "$TEST_TRACE.ready" ]]; then
+            touch "$TEST_TRACE.ready"
+            echo activating
+        else
+            echo inactive
+        fi ;;
+    esac
+    return 0
+}
+sleep() { printf 'wait\n' >> "$TEST_TRACE"; }
 rm() { :; }
 ''')
     env = dict(os.environ, app="easyappointments-lab",
@@ -129,6 +144,14 @@ rm() { :; }
         "source /usr/share/yunohost/helpers", 'source "$TEST_HELPERS"'))
     subprocess.run(["bash", "-eu", str(scripts / "upgrade")],
                    cwd=scripts, env=env, check=True)
+    trace = (path / "trace").read_text().splitlines()
+    assert trace.count('wait') == 1, trace
+    before_wait = trace[:trace.index('wait')]
+    for worker in ('notifications','sync','outlook'):
+        assert 'disable --now easyappointments-lab-'+worker+'.timer' in before_wait
+    assert not any(line.startswith('stop ') for line in trace[trace.index('wait'):])
+    assert trace.count('show -p ActiveState --value easyappointments-lab-notifications.service') == 2
+    print("LAB_DRAIN_OK: all timers stopped before waiting for a simulated active mail handoff")
     command = (path / "migration").read_text().splitlines()
     assert command[:3] == ["-u", "easyappointments-lab", "env"]
     assert command[6:] == [
@@ -139,6 +162,10 @@ rm() { :; }
         path / "mode").read_text().splitlines()
     assert "easyappointments-lab:easyappointments-lab /var/www/easyappointments-lab/config.php /var/www/easyappointments-lab/application/config/email.php" in (
         path / "owner").read_text().splitlines()
+    sentinel = path / "setup-refused"
+    failed = subprocess.run(["bash","-eu",str(scripts / "upgrade")],cwd=scripts,
+        env=dict(env, FAIL_INSPECTION="1",TEST_SETUP=str(sentinel)))
+    assert failed.returncode != 0 and not sentinel.exists()
     migration_before = (path / "migration").read_bytes()
     result = subprocess.run(["bash", "-eu", str(scripts / "upgrade")],
                             cwd=scripts, env=dict(env, db_name="easyappointments"))
@@ -158,7 +185,7 @@ import shutil
 import sys
 upgrade = (root / "scripts/upgrade").read_text()
 check = "lab_check_kept_config || exit 1"
-assert upgrade.index(check) < upgrade.index("lab_stop_workers")
+assert upgrade.index(check) < upgrade.index("lab_drain_for_upgrade")
 assert upgrade.index("ynh_setup_source") < upgrade.rindex(check) < upgrade.index("console migrate")
 php = shutil.which("php")
 if not php and "--require-php" in sys.argv:

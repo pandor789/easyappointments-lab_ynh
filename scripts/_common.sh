@@ -26,6 +26,38 @@ lab_database_guard() {
     }
 }
 
+# An in-flight SMTP or DAV handoff is not safe to interrupt or replay.
+# This only changes the three LAB timers. Allow even the longest oneshot (240s)
+# to finish while its current code and configuration remain available.
+lab_drain_for_upgrade() {
+    local worker load state deadline
+    for worker in sync notifications outlook; do
+        load=$(systemctl show -p LoadState --value "$app-$worker.timer" 2>/dev/null) || true
+        case "$load" in
+            not-found) continue ;;
+            loaded) systemctl disable --now "$app-$worker.timer" || return 1 ;;
+            *) echo "Cannot verify LAB timer $worker." >&2; return 1 ;;
+        esac
+    done
+    rm -f "/etc/yunohost/apps/$app/workers-approved" "/etc/yunohost/apps/$app/outlook-approved" || return 1
+    deadline=$((SECONDS + 260))
+    for worker in sync notifications outlook; do
+        while true; do
+            state=$(systemctl show -p ActiveState --value "$app-$worker.service") || return 1
+            case "$state" in
+                inactive|failed) break ;;
+                activating|active|deactivating|reloading) ;;
+                *) echo "Unknown state of LAB worker $worker." >&2; return 1 ;;
+            esac
+            if (( SECONDS >= deadline )); then
+                echo "LAB worker $worker still running. Source replacement cancelled." >&2
+                return 1
+            fi
+            sleep 2
+        done
+    done
+}
+
 lab_stop_workers() {
     # Stop timers before services to prevent a trigger while updating.
     local worker

@@ -6,7 +6,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/_common.sh" || exit 1
 lab_guard
 lab_database_guard
 lab_check_kept_config || exit 1
-lab_stop_workers
+lab_drain_for_upgrade || exit 1
 
 #=================================================
 # DOWNLOAD, CHECK AND UNPACK SOURCE

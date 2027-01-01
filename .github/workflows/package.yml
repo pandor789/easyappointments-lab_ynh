@@ -46,7 +46,9 @@ jobs:
               required |= {"application/controllers/Credits.php", "application/views/pages/credits.php",
                            "application/views/components/backend_footer.php", "application/views/pages/customers.php"}
               assert required <= names, required - names
-              assert b"~ynh16" in archive.read("application/config/app.php")
+              assert {"application/libraries/Mail_attempt.php","application/migrations/075_create_mail_attempts.php","application/controllers/Mail_center.php","application/views/pages/mail_center.php"} <= names
+              assert b"mail_center" in archive.read("application/views/components/settings_nav.php")
+              assert b"~ynh17" in archive.read("application/config/app.php")
               for view in ("calendar", "customers", "data_maintenance"):
                   assert b"calendar?view=list" in archive.read(f"application/views/pages/{view}.php")
               footer = archive.read("application/views/components/backend_footer.php")
