@@ -48,7 +48,12 @@ jobs:
               assert required <= names, required - names
               assert {"application/libraries/Mail_attempt.php","application/migrations/075_create_mail_attempts.php","application/controllers/Mail_center.php","application/views/pages/mail_center.php"} <= names
               assert b"mail_center" in archive.read("application/views/components/settings_nav.php")
-              assert b"~ynh17" in archive.read("application/config/app.php")
+              assert b"~ynh18" in archive.read("application/config/app.php")
+              assert b"ack_missing" in archive.read("assets/js/pages/provider_agenda.min.js")
+              assert b"rdv-include" in archive.read("application/views/components/provider_agenda.php")
+              assert b"Agenda_cleanup::relink" in archive.read("application/controllers/Data_maintenance.php")
+              assert b"bulk_delete" in archive.read("application/libraries/Caldav_journal.php")
+              assert b"waived" in archive.read("application/views/pages/mail_center.php")
               for view in ("calendar", "customers", "data_maintenance"):
                   assert b"calendar?view=list" in archive.read(f"application/views/pages/{view}.php")
               footer = archive.read("application/views/components/backend_footer.php")

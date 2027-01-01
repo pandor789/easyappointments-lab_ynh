@@ -1,3 +1,5 @@
+Review each booking before clearing a provider calendar. Missing and invalid recipients require separate consent. Protected links can only be repaired locally after checking the original Baikal copy.
+
 Mail settings have been preserved. Automatic workers are disabled after the upgrade.
 
 Open **Settings → Mail and notifications** to inspect the relay and queue. The SMTP test sends one real message to the signed-in administrator only. It does not process bookings.
