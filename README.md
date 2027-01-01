@@ -1,6 +1,14 @@
-# Easy!Appointments LAB — OWAVI calendriers superposables 1.6.1~ynh10
+# Easy!Appointments LAB — OWAVI identités des calendriers et annulations vérifiées 1.6.1~ynh11
 
-Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `6fbb3c6f7fb376121939e1f1d320b7ba3262f999` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/6fbb3c6f7fb376121939e1f1d320b7ba3262f999). Les branches `baikal-central-v2`, `baikal-ics-lab-v3` et `baikal-audit-lab-v4`, `baikal-audit-batch-lab-v5`, `baikal-supervision-lab-v6`, ainsi que le paquet de production, restent inchangés.
+Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `3d8d703b1c6b4afb35b92ad560c5909fba21a78d` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/3d8d703b1c6b4afb35b92ad560c5909fba21a78d). Les branches `baikal-central-v2`, `baikal-ics-lab-v3` et `baikal-audit-lab-v4`, `baikal-audit-batch-lab-v5`, `baikal-supervision-lab-v6`, `baikal-layers-lab-v7`, ainsi que le paquet de production, restent inchangés.
+
+## Nouveauté ~ynh11 : noms des sources et annulations vérifiées depuis Baïkal
+
+Dans **Paramètres → Intégrations → Baïkal / CalDAV → Identité des calendriers et libellé des rendez-vous**, choisir un prestataire, nommer Easy!Appointments et le calendrier Baïkal, puis choisir un format de titre parmi service, service + client, client + service ou titre générique. Dans Outlook / ICS, renommer l'abonnement connecté. Les noms sont des préférences locales, associées au prestataire et à la source ou génération courante. L'agenda affiche le nom et la provenance ; le titre des prochains miroirs Baïkal suit le format choisi. Les éléments existants ne sont pas réécrits en masse. Les nouveaux miroirs n'incluent ni participant, ni organisateur, ni alarme de calendrier, afin que le module de notifications EA reste responsable du courriel. Les anciennes copies ne sont modifiées que lors d'une opération normale. Le lien ICS EA reste en lecture seule et anonymisé ; son nom d'agenda suit le nom personnalisé. Aucun serveur CalDAV Easy!Appointments n'est introduit.
+
+Dans **Annulations depuis Baïkal / Thunderbird**, la réception automatique d'annulations est **désactivée par défaut**. Elle n'est permise que si le calendrier CalDAV est connecté, les notifications clients actives, le rendez-vous futur et son miroir EA confirmé, l'adresse client valide et aucun conflit local ou lien historique n'existe. Activer explicitement la politique puis effectuer un cycle réussi sur le calendrier de test avant toute suppression. Deux lectures indépendantes espacées d'au moins une minute, avec preuve d'absence de l'UID ou état CANCELLED non récurrent, sont requises. Une dernière lecture confirme la décision avant transaction. Plus de trois annulations candidates dans le même cycle sont conservées pour revue manuelle. Les rendez-vous passés, les correspondances non vérifiées et historiques restent protégés ; les coupures réseau ne sont pas des preuves d'annulation. Le changement de calendrier ou sa déconnexion désactive cette politique.
+
+Un rendez-vous annulé confirmé est retiré de la base des rendez-vous actifs, avec trace au journal et notification en file dans la même transaction, sans nouvelle écriture distante. Le tableau des dix dernières annulations reçues présente l'ancien créneau, l'heure de traitement et l'état de la notification. Les déplacements valides depuis Baïkal utilisent la file existante ; les conflits de disponibilité restent en revue. Les courriels sont traités après vérification et délai additionnel de 30 secondes ; le statut traité n'est pas une preuve de réception finale. Vérifier SMTP et les travailleurs avant activation. Modifier ou supprimer dans Thunderbird uniquement sur le calendrier Baïkal CalDAV ou directement dans EA, jamais sur l'abonnement ICS.
 
 ## Nouveauté ~ynh10 : trois couches de calendrier et abonnement ICS privé
 
@@ -37,21 +45,21 @@ Exporter le rapport JSON, page par page, après les éventuelles vérifications.
 
 ## Contrôles effectués
 
-- [CI générale](https://github.com/pandor789/easyappointments/actions/runs/53125389951) : PHP 8.2/8.3/8.4 et compilation frontend.
-- [Baïkal](https://github.com/pandor789/easyappointments/actions/runs/53125390003) : quatre combinaisons 0.10.1/0.13.1, Basic/Digest, PHP 8.5 ; parcours HTTP/Chrome : supervision globale et mobile, courriels Mailpit, vérification groupée de 24 lignes éligibles, source historique exclue, détection de doublon/projection et coïncidence, export expurgé, intégrité DB/DAV, reprise après coupure, superposition des trois couches sous Chromium et accès HTTP privé ICS (GET/HEAD, anonymisation, régénération, révocation).
-- [ICS](https://github.com/pandor789/easyappointments/actions/runs/53125389995) : PHP 8.2/8.5, données fictives ; fuseaux hiver/été, UID stable et classification des miroirs vérifiés.
-- [Compilation de l'archive et upgrade/restore jetable](https://github.com/pandor789/easyappointments/actions/runs/53125498172) : archive du ~ynh9 épinglée, base MariaDB 10.11 isolée, upgrade et restauration SQL vers une seconde base, 24 correspondances historiques préservées à l'identique.
+- [CI générale](https://github.com/pandor789/easyappointments/actions/runs/53129437491) : PHP 8.2/8.3/8.4 et compilation frontend.
+- [Baïkal](https://github.com/pandor789/easyappointments/actions/runs/53129437474) : quatre combinaisons 0.10.1/0.13.1, Basic/Digest, PHP 8.5 ; parcours HTTP/Chrome : supervision globale et mobile, courriels Mailpit, vérification groupée de 24 lignes éligibles, source historique exclue, détection de doublon/projection et coïncidence, export expurgé, intégrité DB/DAV, reprise après coupure, superposition des trois couches sous Chromium, accès HTTP privé ICS (GET/HEAD, anonymisation, régénération, révocation), titres personnalisables et annulation distante opt-in confirmée après délai, emails réels sur Mailpit, protection des annulations groupées.
+- [ICS](https://github.com/pandor789/easyappointments/actions/runs/53129437470) : PHP 8.2/8.5, données fictives ; fuseaux hiver/été, UID stable, classification des miroirs vérifiés, noms et formats de titre.
+- [Compilation de l'archive et upgrade/restore jetable](https://github.com/pandor789/easyappointments/actions/runs/53129474285) : archive du ~ynh10 épinglée, base MariaDB 10.11 isolée, upgrade et restauration SQL vers une seconde base, 24 correspondances historiques préservées à l'identique.
 - Ce dépôt vérifie l'identité, les helpers, la configuration, les scripts backup/restore/upgrade et le téléchargement et SHA-256 de l'archive. Les helpers YunoHost sont simulés pour ces tests, pas un package_check LXC complet.
 - Un test réel Outlook publié et la validation YunoHost sur votre LAB restent indispensables. Aucune opération sur le serveur réel n'a été exécutée.
 
-## Upgrade du LAB existant (1.6.1~ynh9)
+## Upgrade du LAB existant (1.6.1~ynh10)
 
 Vérifier l'ID et le domaine de test ; respecter le succès de la sauvegarde. Ne jamais substituer l'ID de production.
 
 ```bash
 sudo yunohost app info easyappointments-lab
 sudo yunohost backup create --apps easyappointments-lab && \
-sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-layers-lab-v7
+sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-identities-lab-v8
 sudo yunohost app info easyappointments-lab
 ```
 
@@ -86,7 +94,7 @@ Le worker CalDAV est distinct, et le worker notifications nécessite aussi un se
 ## Installation initiale (LAB seulement)
 
 ```bash
-sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-layers-lab-v7 \
+sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-identities-lab-v8 \
   -a "domain=rdv-test.owavi.com&init_main_permission=admins&language=french"
 ```
 

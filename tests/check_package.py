@@ -16,9 +16,9 @@ nginx = (root / "conf/nginx.conf").read_text()
 assert "location = __PATH__/index.php/calendar_feed/read {" in nginx
 assert "access_log off;" in nginx.split("location = __PATH__/index.php/calendar_feed/read {", 1)[1].split("}", 1)[0]
 assert "php8.5" in manifest["resources"]["apt"]["packages"]
-assert manifest["version"] == "1.6.1~ynh10"
-assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-layers-6fbb3c6/ea-lab-6fbb3c6.zip"
-assert manifest["resources"]["sources"]["main"]["sha256"] == "b00170903481eb9ad53a31cc3a318bda6e600d1cd57f082835f18f616d0ce644"
+assert manifest["version"] == "1.6.1~ynh11"
+assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-identities-3d8d703/ea-lab-3d8d703.zip"
+assert manifest["resources"]["sources"]["main"]["sha256"] == "99e2d748b405516a9191dfcd47493da0925339237b97ea45957980ac9e9131cf"
 config = (root / "conf/config.php").read_text()
 assert "__DB_NAME__" in config and "__DB_USER__" in config and "__DB_PWD__" in config
 assert "'mail.invalid'" in (root / "conf/email.php").read_text()
