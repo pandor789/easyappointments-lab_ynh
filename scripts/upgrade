@@ -39,8 +39,9 @@ ynh_config_add_nginx
 
 ynh_config_add_phpfpm
 
+lab_configure_smtp_identity || exit 1
 lab_install_workers
-lab_start_timers || exit 1
+lab_resume_timers || exit 1
 
 #=================================================
 # END OF SCRIPT

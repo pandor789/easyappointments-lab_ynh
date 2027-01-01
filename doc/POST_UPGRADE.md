@@ -1,5 +1,5 @@
-The LAB upgrade is complete. Timers start automatically. On the first upgrade, choose which tasks should run in **Settings → Mail and notifications**. These choices persist.
+Existing task choices are retained. Previously active tasks can resume immediately.
 
-Select local Postfix or an external SMTP relay and enter an authorized sender address. Review connected calendars and queued messages. **Test and activate** sends a real test to your admin account and applies your choices on acceptance. Shared Baikal calendars can be modified. Outlook stays read-only.
+Open **Settings → Mail and notifications** and check **YunoHost · Application identity**, the reply address and current task choices. Local submission uses STARTTLS on port 587 with application credentials. A previously selected external relay keeps priority.
 
-Open **Calendar → Appointment history → Rescheduled** to check old and new times and customer notification status. SMTP acceptance does not guarantee inbox delivery.
+**Test and activate** sends an administrator test and saves your choices upon acceptance. Verify delivery. Active tasks can write to shared Baikal calendars and send queued messages.

@@ -5,6 +5,7 @@ import tomllib
 
 root = pathlib.Path(__file__).resolve().parents[1]
 manifest = tomllib.loads((root / "manifest.toml").read_text())
+assert manifest["resources"]["system_user"]["allow_email"] is True
 assert manifest["id"] == "easyappointments-lab"
 assert manifest["integration"]["multi_instance"] is False
 assert manifest["install"]["init_main_permission"]["default"] == "admins"
@@ -17,13 +18,13 @@ assert "location = __PATH__/index.php/calendar_feed/read {" in nginx
 assert "access_log off;" in nginx.split("location = __PATH__/index.php/calendar_feed/read {", 1)[1].split("}", 1)[0]
 assert "alias __INSTALL_DIR__/index.php;" in nginx.split("location = __PATH__/index.php/calendar_feed/read {", 1)[1].split("}", 1)[0]
 assert "php8.5" in manifest["resources"]["apt"]["packages"]
-assert manifest["version"] == "1.6.1~ynh24"
-assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-operations-8392f46/ea-lab-8392f46.zip"
-assert manifest["resources"]["sources"]["main"]["sha256"] == "aa7b3cf15aabae3ce01768a7d095fdfeeece194c19d245c7ac157a52d4c4c2c2"
+assert manifest["version"] == "1.6.1~ynh25"
+assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-smtp-ddc083f/ea-lab-ddc083f.zip"
+assert manifest["resources"]["sources"]["main"]["sha256"] == "b752d99b9f59b28d410b848722b1fa635042ba96bc522ef24c58a23ee50f13f0"
 config = (root / "conf/config.php").read_text()
 assert "__DB_NAME__" in config and "__DB_USER__" in config and "__DB_PWD__" in config
 smtp=(root / "conf/email.php").read_text()
-assert "127.0.0.1" in smtp and " = 25;" in smtp and "mail.invalid" not in smtp
+assert "127.0.0.1" in smtp and " = 587;" in smtp and " = true;" in smtp and " = 'tls';" in smtp and "mail.invalid" not in smtp
 common = root / "scripts/_common.sh"
 for p in (root / "scripts").iterdir():
     subprocess.run(["bash", "-n", str(p)], check=True)
@@ -74,6 +75,13 @@ with tempfile.TemporaryDirectory(prefix="lab-package-test-") as directory:
     helpers = path / "helpers"
     helpers.write_text(r'''
 ynh_print_info() { :; }
+ynh_app_setting_get() { [[ "$1" == "--key=mail_pwd" ]] && printf '%s' "$FAKE_SECRET"; }
+postconf() { [[ "$*" == "-h myhostname" ]] && echo "smtp.lab.invalid"; }
+postmap() {
+    [[ "$*" == "-q easyappointments-lab@lab.invalid hash:/etc/postfix/app_senders_login_maps" ]] || return 1
+    echo "${FAKE_MAP:-easyappointments-lab}"
+}
+install() { mkdir -p "${!#}"; }
 ynh_script_progression() { :; }
 ynh_backup() { printf '%s\n' "$1" >> "$TEST_TRACE"; }
 ynh_restore() { printf '%s\n' "$1" >> "$TEST_TRACE"; }
@@ -101,6 +109,7 @@ systemctl() {
       "show -p LoadState") echo loaded ;;
       "show -p ActiveState")
         if [[ ${FAIL_INSPECTION:-0} == 1 ]]; then return 1; fi
+        if [[ $5 == *-sync.timer || $5 == *-notifications.timer ]]; then echo active; return 0; fi
         if [[ $5 == *-notifications.service && ! -e "$TEST_TRACE.ready" ]]; then
             touch "$TEST_TRACE.ready"
             echo activating
@@ -117,7 +126,7 @@ rm() { :; }
                install_dir="/var/www/easyappointments-lab",
                domain="lab.invalid", db_name="easyappointments_lab",
                db_user="easyappointments_lab", php_version="8.5",
-               TEST_HELPERS=str(helpers),
+               TEST_HELPERS=str(helpers), FAKE_SECRET="fixture-secret-for-lab-only", YNH_APP_ACTION="upgrade",
                TEST_TRACE=str(path / "trace"),
                TEST_RESTORED_SQL=str(path / "restored.sql"),
                TEST_SETUP=str(path / "setup"),
@@ -128,14 +137,34 @@ rm() { :; }
     # Regression: migrate only the exact old package template. A custom file remains untouched.
     probe = path / "profile/application/config/email.php"
     probe.parent.mkdir(parents=True)
-    for payload, replaced in [('<?php defined(\'BASEPATH\') or exit(\'No direct script access allowed\');\n\n// Staging: fail closed until the operator explicitly configures a test SMTP sink.\n$config[\'useragent\'] = \'Easy!Appointments LAB\';\n$config[\'protocol\'] = \'smtp\';\n$config[\'mailtype\'] = \'html\';\n$config[\'smtp_host\'] = \'mail.invalid\';\n$config[\'smtp_port\'] = 2525;\n$config[\'smtp_auth\'] = false;\n$config[\'smtp_crypto\'] = \'\';\n$config[\'smtp_debug\'] = 0;\n$config[\'from_address\'] = \'lab@example.invalid\';\n$config[\'reply_to\'] = \'lab@example.invalid\';\n$config[\'crlf\'] = "\\r\\n";\n$config[\'newline\'] = "\\r\\n";\n',True), ("custom settings",False)]:
+    for payload, replaced in [('<?php defined(\'BASEPATH\') or exit(\'No direct script access allowed\');\n\n// Staging: fail closed until the operator explicitly configures a test SMTP sink.\n$config[\'useragent\'] = \'Easy!Appointments LAB\';\n$config[\'protocol\'] = \'smtp\';\n$config[\'mailtype\'] = \'html\';\n$config[\'smtp_host\'] = \'mail.invalid\';\n$config[\'smtp_port\'] = 2525;\n$config[\'smtp_auth\'] = false;\n$config[\'smtp_crypto\'] = \'\';\n$config[\'smtp_debug\'] = 0;\n$config[\'from_address\'] = \'lab@example.invalid\';\n$config[\'reply_to\'] = \'lab@example.invalid\';\n$config[\'crlf\'] = "\\r\\n";\n$config[\'newline\'] = "\\r\\n";\n',True), ('<?php defined(\'BASEPATH\') or exit(\'No direct script access allowed\');\n\n// YunoHost loopback fallback. The administrator\'s verified profile takes precedence.\n$config[\'useragent\'] = \'Gestionnaire de RDV\';\n$config[\'protocol\'] = \'smtp\';\n$config[\'mailtype\'] = \'html\';\n$config[\'smtp_host\'] = \'127.0.0.1\';\n$config[\'smtp_port\'] = 25;\n$config[\'smtp_auth\'] = false;\n$config[\'smtp_crypto\'] = \'\';\n$config[\'smtp_debug\'] = 0;\n$config[\'from_address\'] = \'\';\n$config[\'reply_to\'] = \'\';\n$config[\'crlf\'] = "\\r\\n";\n$config[\'newline\'] = "\\r\\n";\n',True), ("custom settings",False)]:
         probe.write_text(payload)
         runner = 'source "$1"; ynh_config_add() { cp "$TEMPLATE" "$install_dir/application/config/email.php"; }; lab_refresh_mail_defaults'
         subprocess.run(["bash","-eu","-c",runner,"check",str(common)],check=True,
             env=dict(env,install_dir=str(path/"profile"),TEMPLATE=str(root/"conf/email.php")))
         assert probe.read_text()==(smtp if replaced else payload)
     print("SMTP_TEMPLATE_OK: migrated known placeholder and preserved custom profile")
-    shutil.copyfile(common, scripts / "_common.sh")
+    isolated = scripts / "_common.sh"
+    private = path / "private"
+    isolated.write_text(common.read_text().replace("directory=/etc/easyappointments-lab", "directory="+str(private)))
+    assert 'postconf -e' not in common.read_text()
+    assert 'postmap -q ' in common.read_text()
+    identity = private / 'smtp'
+    for overrides,ok in [({},True),({"FAKE_SECRET":"short"},False),({"FAKE_MAP":"different"},False),
+                         ({"FAKE_SECRET":"second-disposable-credential"},True)]:
+        current=dict(env,**overrides)
+        proc=subprocess.run(["bash","-eux","-c",'source "$TEST_HELPERS"; source "$1"; lab_configure_smtp_identity',
+            "fixture",str(isolated)],env=current,capture_output=True,text=True)
+        assert current["FAKE_SECRET"] not in proc.stdout+proc.stderr
+        assert (proc.returncode==0)==ok,proc.stderr
+        if ok:
+            assert identity.read_text().splitlines()==["easyappointments-lab@lab.invalid","smtp.lab.invalid",current["FAKE_SECRET"]]
+            assert "0640 " in (path / "mode").read_text()
+            assert "root:easyappointments-lab " in (path / "owner").read_text()
+        else:
+            assert identity.read_text().splitlines()[2]==env["FAKE_SECRET"]
+    identity.unlink()
+    print("SMTP_IDENTITY_PACKAGE_OK application setting, mapping, rotation, permissions, no secret in trace")
     for action in ("backup", "restore"):
         source = (root / "scripts" / action).read_text()
         assert 'source "$(dirname -- "${BASH_SOURCE[0]}")/_common.sh" || exit 1' in source
@@ -143,6 +172,7 @@ rm() { :; }
             "source /usr/share/yunohost/helpers", 'source "$TEST_HELPERS"'))
         subprocess.run(["bash", "-eu", str(scripts / action)],
                        cwd=archive, env=env, check=True)
+    assert identity.read_text().splitlines()[2]==env["FAKE_SECRET"]
     assert (archive / "db.sql").read_text() == "LAB TEST SQL\n"
     assert (path / "restored.sql").read_text() == "LAB TEST SQL\n"
     assert (path / "trace").read_text().splitlines().count(
@@ -156,11 +186,14 @@ rm() { :; }
     subprocess.run(["bash", "-eu", str(scripts / "upgrade")],
                    cwd=scripts, env=env, check=True)
     trace = (path / "trace").read_text().splitlines()
-    assert 'enable --now easyappointments-lab-sync.timer easyappointments-lab-outlook.timer easyappointments-lab-notifications.timer' in trace[trace.index('wait'):]
+    resume = trace[trace.index('wait'):]
+    assert [line for line in resume if line.startswith('start ')]==['start easyappointments-lab-sync.timer','start easyappointments-lab-notifications.timer']
+    assert not any(line.startswith(('enable ','disable ')) for line in resume)
+    print("TIMER_PRESERVATION_OK: active timers restored, inactive Outlook untouched")
     assert trace.count('wait') == 1, trace
     before_wait = trace[:trace.index('wait')]
     for worker in ('notifications','sync','outlook'):
-        assert 'disable --now easyappointments-lab-'+worker+'.timer' in before_wait
+        assert 'stop easyappointments-lab-'+worker+'.timer' in before_wait
     assert not any(line.startswith('stop ') for line in trace[trace.index('wait'):])
     assert trace.count('show -p ActiveState --value easyappointments-lab-notifications.service') == 2
     print("LAB_DRAIN_OK: all timers stopped before waiting for a simulated active mail handoff")

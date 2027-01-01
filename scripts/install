@@ -37,6 +37,7 @@ chown "$app:$app" "$install_dir/application/config/email.php"
 chmod 600 "$install_dir/application/config/email.php"
 
 # The web administrator selects the tasks to run on each tick.
+lab_configure_smtp_identity || exit 1
 lab_install_workers
 lab_start_timers || exit 1
 

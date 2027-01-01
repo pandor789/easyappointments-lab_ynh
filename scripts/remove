@@ -5,6 +5,10 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/_common.sh" || exit 1
 
 lab_guard
 lab_remove_workers
+if [[ ! -L /etc/easyappointments-lab ]]; then
+    rm -f -- /etc/easyappointments-lab/smtp
+    rmdir -- /etc/easyappointments-lab 2>/dev/null || true
+fi
 
 #=================================================
 # REMOVE SYSTEM CONFIGURATIONS
