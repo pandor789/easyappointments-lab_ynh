@@ -1,0 +1,11 @@
+[Unit]
+Description=EasyAppointments LAB Outlook snapshot refresh every five minutes
+
+[Timer]
+OnBootSec=300s
+OnUnitInactiveSec=300s
+AccuracySec=1s
+Unit=__APP__-outlook.service
+
+[Install]
+WantedBy=timers.target

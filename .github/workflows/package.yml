@@ -8,10 +8,30 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Static isolation, scheduler, shell syntax and manifest checks
         run: python3 tests/check_package.py
+      - name: Verify the pinned archive can be downloaded and contains release files
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, pathlib, tomllib, urllib.request, zipfile
+          manifest = tomllib.loads(pathlib.Path("manifest.toml").read_text())
+          source = manifest["resources"]["sources"]["main"]
+          with urllib.request.urlopen(source["url"], timeout=120) as response:
+              data = response.read(150 * 1024 * 1024 + 1)
+          assert len(data) <= 150 * 1024 * 1024
+          assert hashlib.sha256(data).hexdigest() == source["sha256"]
+          pathlib.Path("release.zip").write_bytes(data)
+          with zipfile.ZipFile("release.zip") as archive:
+              assert archive.testzip() is None
+              names = set(archive.namelist())
+              required = {"index.php", "vendor/autoload.php", "application/migrations/073_outlook_sources_and_export_scope.php", "application/controllers/Outlook_settings.php", "application/libraries/Outlook_calendar_store.php", "assets/js/http/caldav_http_client.min.js"}
+              assert required <= names, required - names
+              assert "config.php" not in names and "application/controllers/Baikal_acceptance.php" not in names
+          print("PINNED_LAB_ARCHIVE_OK")
+          PY

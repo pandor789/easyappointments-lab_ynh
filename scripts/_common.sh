@@ -29,16 +29,16 @@ lab_database_guard() {
 lab_stop_workers() {
     # Stop timers before services to prevent a trigger while updating.
     local worker
-    for worker in sync notifications; do
+    for worker in sync notifications outlook; do
         systemctl disable --now "$app-$worker.timer" 2>/dev/null || true
         systemctl stop "$app-$worker.service" 2>/dev/null || true
     done
-    rm -f "/etc/yunohost/apps/$app/workers-approved"
+    rm -f "/etc/yunohost/apps/$app/workers-approved" "/etc/yunohost/apps/$app/outlook-approved"
 }
 
 lab_install_workers() {
     local worker suffix
-    for worker in sync notifications; do
+    for worker in sync notifications outlook; do
         for suffix in service timer; do
             ynh_config_add --template="$worker.$suffix" --destination="/etc/systemd/system/$app-$worker.$suffix"
         done
@@ -49,7 +49,7 @@ lab_install_workers() {
 lab_remove_workers() {
     lab_stop_workers
     local worker
-    for worker in sync notifications; do
+    for worker in sync notifications outlook; do
         rm -f "/etc/systemd/system/$app-$worker.service" "/etc/systemd/system/$app-$worker.timer"
     done
     systemctl daemon-reload

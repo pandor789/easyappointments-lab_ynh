@@ -10,9 +10,9 @@ assert manifest["integration"]["multi_instance"] is False
 assert manifest["install"]["init_main_permission"]["default"] == "admins"
 assert manifest["resources"]["database"]["type"] == "mysql"
 assert "php8.5" in manifest["resources"]["apt"]["packages"]
-assert manifest["version"] == "1.6.1~ynh5"
-assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-baikal-cache-8f15446/ea-lab-8f15446.zip"
-assert manifest["resources"]["sources"]["main"]["sha256"] == "57e5965a9829c9c3dc9548f9f0e3819f30972537ee5a7106e759a2b530fdbc96"
+assert manifest["version"] == "1.6.1~ynh6"
+assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-calendar-core-0ede3c3/ea-lab-0ede3c3.zip"
+assert manifest["resources"]["sources"]["main"]["sha256"] == "d55c8875ec7271ec5c2f391fd73b94aa963a474f35aa768c7ef5211dfe5413bb"
 config = (root / "conf/config.php").read_text()
 assert "__DB_NAME__" in config and "__DB_USER__" in config and "__DB_PWD__" in config
 assert "'mail.invalid'" in (root / "conf/email.php").read_text()
@@ -37,11 +37,17 @@ install = (root / "scripts/install").read_text()
 assert "lab_install_workers" in install and "enable --now" not in install
 assert "console install" not in install
 assert "console migrate fresh" not in (root / "scripts/upgrade").read_text()
-for worker, seconds in [("sync", 60), ("notifications", 15)]:
+for worker, seconds in [("sync", 60), ("notifications", 15), ("outlook", 300)]:
     service = (root / f"conf/{worker}.service").read_text()
     timer = (root / f"conf/{worker}.timer").read_text()
     assert "User=__APP__" in service
-    assert "ConditionPathExists=/etc/yunohost/apps/__APP__/workers-approved" in service
+    marker = "outlook-approved" if worker == "outlook" else "workers-approved"
+    assert f"ConditionPathExists=/etc/yunohost/apps/__APP__/{marker}" in service
+    assert f"Unit=__APP__-{worker}.service" in timer
+    if worker == "outlook":
+        assert "console outlook_sync" in service and "console sync" not in service
+assert 'for worker in sync notifications outlook; do' in common.read_text()
+assert '/etc/yunohost/apps/$app/outlook-approved' in common.read_text()
     assert f"OnUnitInactiveSec={seconds}s" in timer
 print("PACKAGE_ISOLATION_OK: separate identity, database guard, production domain guard, disabled workers, syntax and manifest")
 

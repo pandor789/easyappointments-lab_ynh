@@ -1,135 +1,69 @@
-# Easy!Appointments LAB — paquet YunoHost de préproduction OWAVI
+# Easy!Appointments LAB — OWAVI calendrier multi-sources 1.6.1~ynh6
 
-Ce paquet est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code applicatif est fixé au commit CalDAV testé `8f15446edda4b3548f5fd6b859cd7eac44bf1d85` de `pandor789/easyappointments`. Le paquet ne désactive pas la protection SSRF.
+Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `0ede3c3d8dae65742442d7cf8be8328abc85bfe9` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/0ede3c3d8dae65742442d7cf8be8328abc85bfe9). La branche stable `baikal-central-v2` et le paquet de production ne changent pas.
 
-## Périmètre et précautions
+## Garanties et limites
 
-- ID YunoHost **easyappointments-lab** (et non easyappointments), utilisateur système distinct, répertoire `/var/www/easyappointments-lab`, base MariaDB distincte allouée par YunoHost.
-- Ne jamais exécuter `yunohost app upgrade easyappointments -u ...` avec ce paquet. Ne pas utiliser le domaine de production `rdv.owavi.com`.
-- Domaine racine dédié : par exemple `rdv-test.owavi.com` (à créer/valider au préalable dans YunoHost, sans changer l'URL de production).
-- Accès réservé aux admins par défaut. Aucune copie de clients, rendez-vous, credentials ou base de production.
-- PHP 8.5, comme le paquet YunoHost 1.6.0~ynh2 de production. Le workflow teste le fork avec PHP 8.5 et le ZIP prêt à installer sur MariaDB 10.11. Le paquet n'est pas encore certifié via YunoHost package_check/LXC.
-- Les tâches systemd sont installées mais désactivées. Leur exécution requiert en plus une approbation explicite. SMTP configuré vers `mail.invalid` avant mise en place d'un serveur de test.
+- Identité unique `easyappointments-lab`, utilisateur système et base propres, répertoire `/var/www/easyappointments-lab`, domaine de production `rdv.owavi.com` refusé.
+- Nouveau connecteur Outlook / ICS : uniquement lecture, un abonnement par prestataire, URL chiffrée, uniquement intervalles occupés conservés. Microsoft peut publier des données avec retard. En cas d'échec, la dernière projection valide reste disponible ; après 20 minutes sans succès, les nouvelles réservations non vérifiables sont bloquées. Fenêtre de 91 jours.
+- Baïkal bidirectionnel pour les rendez-vous clients dont le miroir est vérifié. Les indisponibilités internes ne sont plus exportées, et Outlook n'écrit pas dans Baïkal.
+- Les anciens miroirs des indisponibilités restent dans Baïkal ; migration locale additive, aucune suppression distante automatique. Correspondances ambiguës mises en attente.
+- Les tâches planifiées sont installées mais désactivées. L'abonnement Outlook bénéficie d'une approbation indépendante des tâches Baïkal/notification.
+- Pour toute restauration sur un autre hôte, préserver la configuration de chiffrement ; la clé de secours de l'application dépend de l'hôte et de son chemin d'installation. Il peut être nécessaire de reconnecter l'abonnement. Ne jamais communiquer une URL ICS privée.
 
-## Installation initiale
+## Contrôles effectués
 
-La release LAB a été publiée et son checksum SHA-256 est fixé dans `manifest.toml`.
-Ne pas utiliser le paquet de production pour cette installation.
+- [CI générale](https://github.com/pandor789/easyappointments/actions/runs/53075429685) : PHP 8.2/8.3/8.4 et compilation frontend.
+- [Baïkal](https://github.com/pandor789/easyappointments/actions/runs/53075429737) : quatre combinaisons 0.10.1/0.13.1, Basic/Digest, PHP 8.5 ; parcours HTTP/Chrome et reprise après coupure.
+- [ICS](https://github.com/pandor789/easyappointments/actions/runs/53075429702) : PHP 8.2/8.5, données fictives.
+- [Compilation de l'archive et upgrade/restore jetable](https://github.com/pandor789/easyappointments/actions/runs/53075587889) : archive du ~ynh5 épinglée, base MariaDB 10.11 isolée, migration 073 et restauration SQL vers une seconde base.
+- Ce dépôt vérifie l'identité, les helpers, la configuration, les scripts backup/restore/upgrade et le téléchargement et SHA-256 de l'archive. Les helpers YunoHost sont simulés pour ces tests, pas un package_check LXC complet.
+- Un test réel Outlook publié et la validation YunoHost sur votre LAB restent indispensables. Aucune opération sur le serveur réel n'a été exécutée.
 
-Cette branche candidate contient uniquement le paquet YunoHost, séparé du fork applicatif. Dans le webadmin YunoHost, choisir Applications → Installer → application personnalisée, puis saisir l'URL `https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-central-v2`. Choisir un domaine dédié et conserver l'accès admins.
-Exemple équivalent en SSH après avoir créé le domaine `rdv-test.owavi.com` :
+## Upgrade du LAB existant (1.6.1~ynh5)
 
-```bash
-sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-central-v2 \
-  -a "domain=rdv-test.owavi.com&init_main_permission=admins&language=french"
-```
-
-Terminer l'assistant dans le navigateur à l'adresse choisie. Créer un administrateur
-distinct. L'assistant applique les migrations d'Easy!Appointments (y compris les
-migrations 070–072) à la base neuve. Ne pas lancer `console install` ou `console migrate fresh` sur une base existante.
-
-Vérifier l'isolation (lecture seule) :
-
-```bash
-sudo yunohost app info easyappointments
-sudo yunohost app info easyappointments-lab
-sudo systemctl status easyappointments-lab-sync.timer easyappointments-lab-notifications.timer --no-pager
-```
-
-La commande systemctl status peut renvoyer un code non nul si les unités sont
-inactives, ce qui est attendu à ce stade.
-
-
-## Mise à niveau du LAB existant (1.6.1~ynh5)
-
-**Correctif de packaging :** les scripts chargent désormais `_common.sh` relativement à leur propre chemin, y compris lorsque YunoHost lance backup/restore depuis le répertoire de données de l’archive. Si le LAB ancien échoue avant l’upgrade avec `./_common.sh: No such file or directory`, corriger d’abord ce chargement dans les scripts déjà installés (backup et restore au minimum), avant de créer la sauvegarde. Ne jamais contourner la sauvegarde de sécurité.
-
-Depuis la version ~ynh4, le paquet utilise le helper officiel `ynh_exec_as_app` (helpers 2.1) pour les migrations et rétablit les permissions privées de `config.php` et `application/config/email.php` après le remplacement des sources. Le test du script upgrade simule les helpers 2.1, vérifie le compte système du LAB, la conservation de la configuration et le refus d'une base de production ; il ne remplace pas un déploiement YunoHost complet.
-
-Cette version supprime la promotion Premium du menu et de la page À propos, et centralise la configuration dans Paramètres → Intégrations → Baïkal / CalDAV. La découverte des calendriers, le test de l'accès, l'état du dernier cycle réussi, les files d'attente et conflits, la synchronisation manuelle et la déconnexion sont regroupés au même endroit. Un calendrier par prestataire ; les événements externes sont des indisponibilités, pas des rendez-vous clients. Les protections réseau et les garde-fous du LAB restent en place.
-
-Après vérification de l'identité de l'instance et de la sauvegarde, mettre à jour uniquement le LAB :
+Vérifier l'ID et le domaine de test ; respecter le succès de la sauvegarde. Ne jamais substituer l'ID de production.
 
 ```bash
 sudo yunohost app info easyappointments-lab
-sudo yunohost backup create --apps easyappointments-lab
-sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-central-v2
+sudo yunohost backup create --apps easyappointments-lab && \
+sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-ics-lab-v3
+sudo yunohost app info easyappointments-lab
 ```
 
-Ne pas ignorer la sauvegarde de sécurité de YunoHost. Le script conserve `config.php`, `storage/`, `application/config/email.php` et la base lab. Il suspend les workers et enlève leur approbation : réactiver uniquement après validation avec un calendrier Baïkal de test, des données fictives et un SMTP de test si nécessaire. Ouvrir de nouveau la page après la mise à niveau ; les URL des fichiers JavaScript/CSS contiennent désormais une empreinte de leur contenu. Aucun déploiement sur le serveur réel n'a été exécuté.
+Le script conserve `config.php`, `storage/`, `application/config/email.php` et la base LAB. Il stoppe les travailleurs et efface les approbations pendant upgrade/restauration/changement d'URL. Ne jamais lancer `console install` ou `console migrate fresh` sur une base existante. Pour revenir en arrière, restaurer une sauvegarde YunoHost LAB vérifiée ; ne pas rétrograder le schéma par une commande SQL.
 
-### Correctif ~ynh5
+## Recette fonctionnelle avant toute réactivation
 
-Les ressources réellement servies sont identifiées par leur empreinte SHA-256, même quand la version applicative reste 1.6.1. Les anciennes déconnexions ayant effacé des UID locaux sont réparées à la synchronisation lorsque le journal fournit une preuve suffisante. Les projections historiques vérifiées et inchangées peuvent être retirées localement puis réimportées. Les correspondances ambiguës restent à vérifier, les rendez-vous clients ne sont pas supprimés, et aucun événement externe n'est réécrit. La déconnexion conserve les liens de rendez-vous et retire uniquement les projections locales vérifiées. Les tests reproduisent le cas d'un calendrier déjà peuplé, y compris un changement de provenance simulé et la reprise après coupure.
+1. Vérifier l'accès administrateur de `rdv-test.owavi.com`. Réserver les tests à des données fictives, un compte Baïkal/calendrier de test et un calendrier Outlook dédié.
+2. Dans Paramètres → Intégrations → Baïkal / CalDAV, créer un rendez-vous test, vérifier son miroir, le déplacer dans les deux sens et vérifier l’absence de doublon.
+3. Créer, modifier, puis supprimer une indisponibilité locale : aucune écriture distante. Pour les anciennes copies, consulter le nombre de correspondances en attente ; ne rien effacer automatiquement.
+4. Dans Paramètres → Intégrations → Outlook / ICS, coller l'URL de publication du calendrier de test (HTTPS). Choisir le prestataire, connecter, vérifier le statut. Créer, modifier, supprimer un événement test et actualiser la publication quand Microsoft la met à jour. Vérifier la disponibilité sur le formulaire public et l'absence de copie dans Baïkal.
+5. Le test doit rester purement local au LAB ; ne pas renseigner un agenda de production et ne pas activer les notifications tant que le SMTP de test n'a pas été vérifié.
 
-### Validation de la version candidate
-
-- [CI PHP 8.2/8.3/8.4 et compilation frontend](https://github.com/pandor789/easyappointments/actions/runs/53034761362) : réussies.
-- [Baïkal, PHP 8.5, 0.10.1/0.13.1, Basic/Digest](https://github.com/pandor789/easyappointments/actions/runs/53034761313) : quatre scénarios réussis, notamment parcours réel HTTP administratif, synchronisation des deux côtés, blocage des conflits et reprise sur indisponibilité.
-- [Compilation de la release candidate](https://github.com/pandor789/easyappointments/actions/runs/53034829735) : archive contrôlée, fichiers minifiés et dépendances incluses, SHA-256 fixé au manifeste.
-
-Le test Chrome automatisé sur le vrai serveur Baïkal de test 0.13.1 a vérifié la page d'intégration, les fichiers minifiés avec empreinte, et le POST de synchronisation sur des données existantes. Les particularités Nginx/SSO de votre Baïkal YunoHost et l'upgrade au sein de YunoHost restent à vérifier sur l'instance de test. L'ancienne validation ci-dessous est historique et non une validation de cette release.
-
-## Activer les tâches de test
-
-Créer sur Baïkal un compte et un calendrier dédiés uniquement à ce LAB ; ne jamais
-renseigner l'URL ou les identifiants d'un calendrier réel. Configurer le connecteur
-depuis le LAB (Google désactivé). Si le serveur est résolu en IP privée, consulter
-les règles de sécurité du fork ; ne pas désactiver la protection SSRF.
-
-Configurer un récepteur SMTP de test isolé dans `/var/www/easyappointments-lab/application/config/email.php`
-avant activation de la notification ; uniquement des destinataires fictifs/contrôlés.
-Le réglage initial `mail.invalid` empêche l'envoi normal vers Internet. Un échec SMTP
-peut laisser un travail de notification incertain, à traiter manuellement.
-
-Puis, et seulement après ces vérifications :
+Une fois la lecture validée, activer uniquement le travailleur Outlook (toutes les cinq minutes) :
 
 ```bash
-sudo touch /etc/yunohost/apps/easyappointments-lab/workers-approved
-sudo systemctl enable --now easyappointments-lab-sync.timer easyappointments-lab-notifications.timer
+sudo touch /etc/yunohost/apps/easyappointments-lab/outlook-approved
+sudo systemctl enable --now easyappointments-lab-outlook.timer
 sudo systemctl list-timers 'easyappointments-lab-*' --all --no-pager
 ```
 
-Sync chaque minute, notifications toutes les 15 secondes (délai minimum de 30 s
-après vérification, relecture avant envoi ; les conflits/pannes prolongent ce délai).
-Logs :
+Suspendre uniquement Outlook :
 
 ```bash
-sudo journalctl -u easyappointments-lab-sync.service -u easyappointments-lab-notifications.service -n 50 --no-pager
+sudo systemctl disable --now easyappointments-lab-outlook.timer
+sudo systemctl stop easyappointments-lab-outlook.service
+sudo rm -f /etc/yunohost/apps/easyappointments-lab/outlook-approved
 ```
 
-Suspendre uniquement le LAB :
+Le worker CalDAV est distinct, et le worker notifications nécessite aussi un serveur SMTP de test et des destinataires fictifs. L'ancien paquet reste documenté sur [baikal-central-v2](https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-central-v2). La refonte graphique complète est une étape ultérieure.
+
+## Installation initiale (LAB seulement)
 
 ```bash
-sudo systemctl disable --now easyappointments-lab-sync.timer easyappointments-lab-notifications.timer
-sudo systemctl stop easyappointments-lab-sync.service easyappointments-lab-notifications.service
-sudo rm -f /etc/yunohost/apps/easyappointments-lab/workers-approved
+sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-ics-lab-v3 \
+  -a "domain=rdv-test.owavi.com&init_main_permission=admins&language=french"
 ```
 
-L'upgrade, le changement d'URL et la restauration suspendent les tâches : les
-réapprouver seulement après vérification. Pour retirer le LAB (efface uniquement ses
-données), utiliser explicitement `sudo yunohost app remove easyappointments-lab` ;
-ne jamais utiliser cette commande avec l'ID de production.
-
-## Validation et limites
-
-Le paquet utilise les helpers du paquet officiel, un identifiant unique, des
-garde-fous dans les scripts et des templates systemd au nom de l'instance. Les
-ressources (base, utilisateur, appdir, PHP-FPM, Nginx) sont gérées par YunoHost ;
-l'ajout d'une application peut recharger les services partagés Nginx/PHP-FPM.
-Le workflow de ce dépôt vérifie statiquement les scripts et la configuration à chaque modification. Le workflow de compilation du fork applicatif a vérifié les tests PHP 8.5, le ZIP
-assemblé avec dépendances, et une installation applicative neuve dans une MariaDB
-jetable. Ce n'est pas un test de déploiement YunoHost complet. Sur le serveur réel,
-vérifier le DNS, le certificat, les permissions, le parcours navigateur, le SMTP et
-Baïkal. Ne pas ouvrir le LAB aux visiteurs tant que les tests internes ne sont pas
-terminés. Aucune migration de données réelles n'est prévue.
-
-### Historique : validation du ZIP initial
-
-[Exécution GitHub Actions 50699430652](https://github.com/pandor789/easyappointments/actions/runs/50699430652) :
-contrôles d'isolation réussis ; PHP 8.5.14, 130 tests / 191 assertions sans échec,
-avec 7 dépréciations signalées ; frontend compilé ; installation applicative
-neuve et tables de migration vérifiées sur MariaDB 10.11 ; commandes des deux
-workers exécutées sur la base de test. Publication réussie.
-Le checksum du manifeste correspond au SHA-256 calculé en CI et au digest
-de l'asset publié sur GitHub. Les 7 dépréciations PHP 8.5 restent à analyser.
+Terminer l'assistant dans le navigateur, créer un administrateur distinct, ne pas réutiliser les données de production. La permission initiale est réservée aux admins. Les tâches restent désactivées et séparées.
