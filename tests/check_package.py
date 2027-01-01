@@ -44,11 +44,11 @@ for worker, seconds in [("sync", 60), ("notifications", 15), ("outlook", 300)]:
     marker = "outlook-approved" if worker == "outlook" else "workers-approved"
     assert f"ConditionPathExists=/etc/yunohost/apps/__APP__/{marker}" in service
     assert f"Unit=__APP__-{worker}.service" in timer
+    assert f"OnUnitInactiveSec={seconds}s" in timer
     if worker == "outlook":
         assert "console outlook_sync" in service and "console sync" not in service
 assert 'for worker in sync notifications outlook; do' in common.read_text()
 assert '/etc/yunohost/apps/$app/outlook-approved' in common.read_text()
-    assert f"OnUnitInactiveSec={seconds}s" in timer
 print("PACKAGE_ISOLATION_OK: separate identity, database guard, production domain guard, disabled workers, syntax and manifest")
 
 # YunoHost 12.1 runs backup and restore from the archive data directory, not
