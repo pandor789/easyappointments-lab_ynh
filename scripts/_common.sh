@@ -54,3 +54,19 @@ lab_remove_workers() {
     done
     systemctl daemon-reload
 }
+
+# Check what the preserved PHP configuration would actually use, not only
+# YunoHost's settings. Run as the app and do not read or print the password.
+lab_check_kept_config() {
+    ynh_exec_as_app php"$php_version" -d display_errors=0 -r '
+        require $argv[1];
+        $ok = rtrim(Config::BASE_URL, "/") === "https://" . $argv[2]
+            && in_array(Config::DB_HOST, ["localhost", "127.0.0.1", "::1"], true)
+            && Config::DB_NAME === $argv[3]
+            && Config::DB_USERNAME === $argv[4];
+        if (!$ok) {
+            fwrite(STDERR, "LAB config.php does not match the LAB URL or database. Upgrade stopped.\n");
+            exit(1);
+        }
+    ' -- "$install_dir/config.php" "$domain" "$db_name" "$db_user"
+}

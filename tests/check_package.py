@@ -17,9 +17,9 @@ assert "location = __PATH__/index.php/calendar_feed/read {" in nginx
 assert "access_log off;" in nginx.split("location = __PATH__/index.php/calendar_feed/read {", 1)[1].split("}", 1)[0]
 assert "alias __INSTALL_DIR__/index.php;" in nginx.split("location = __PATH__/index.php/calendar_feed/read {", 1)[1].split("}", 1)[0]
 assert "php8.5" in manifest["resources"]["apt"]["packages"]
-assert manifest["version"] == "1.6.1~ynh13"
-assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-booking-aee2383/ea-lab-aee2383.zip"
-assert manifest["resources"]["sources"]["main"]["sha256"] == "bd69b42ddafa730ac21beaae9bb44f2888e3cb5c79e25410e79df8aeacdd8f5f"
+assert manifest["version"] == "1.6.1~ynh14"
+assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-owavi-66163ec/ea-lab-66163ec.zip"
+assert manifest["resources"]["sources"]["main"]["sha256"] == "9edd710a9a9bb83e32dbc7caca6aae838749b0182c3dc81f82395c7163d53404"
 config = (root / "conf/config.php").read_text()
 assert "__DB_NAME__" in config and "__DB_USER__" in config and "__DB_PWD__" in config
 assert "'mail.invalid'" in (root / "conf/email.php").read_text()
@@ -151,3 +151,32 @@ rm() { :; }
                             cwd=archive, env=env)
     assert result.returncode != 0 and (path / "trace").read_text() == trace_before
 print("PACKAGE_BACKUP_RESTORE_CWD_OK: actual entrypoints executed from archive directory")
+
+# Verify the exact PHP preflight directly against disposable copies of the package template.
+# No live database, mail, app bootstrap or YunoHost service are involved.
+import shutil
+import sys
+upgrade = (root / "scripts/upgrade").read_text()
+check = "lab_check_kept_config || exit 1"
+assert upgrade.index(check) < upgrade.index("lab_stop_workers")
+assert upgrade.index("ynh_setup_source") < upgrade.rindex(check) < upgrade.index("console migrate")
+php = shutil.which("php")
+if not php and "--require-php" in sys.argv:
+    raise RuntimeError("The live configuration fixture requires PHP CLI")
+if php:
+    with tempfile.TemporaryDirectory(prefix="lab-config-fixture-") as workdir:
+        template = config.replace("__DOMAIN__", "lab.invalid").replace("__DB_NAME__", "easyappointments_lab").replace("__DB_USER__", "easyappointments_lab").replace("__DB_PWD__", "mock-password-never-print")
+        fixture = pathlib.Path(workdir) / "config.php"
+        for change, expected in [(None, True), (("lab.invalid", "rdv.owavi.com"), False),
+                (("localhost", "remote.invalid"), False),
+                (("DB_NAME = 'easyappointments_lab'", "DB_NAME = 'easyappointments'"), False),
+                (("DB_USERNAME = 'easyappointments_lab'", "DB_USERNAME = 'easyappointments'"), False)]:
+            data = template.replace(*change) if change else template
+            fixture.write_text(data)
+            result = subprocess.run(["bash", "-eu", "-c",
+                'source "$1"; ynh_exec_as_app() { "$@"; }; lab_check_kept_config', "test", str(common)],
+                capture_output=True, env=dict(os.environ, domain="lab.invalid", db_name="easyappointments_lab",
+                db_user="easyappointments_lab", php_version="", install_dir=workdir))
+            assert (result.returncode == 0) == expected
+            assert b"mock-password-never-print" not in result.stderr + result.stdout
+        print("LAB_KEPT_CONFIG_OK: URL, local host, database and SQL user checked before migration")

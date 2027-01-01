@@ -13,8 +13,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
       - name: Static isolation, scheduler, shell syntax and manifest checks
-        run: python3 tests/check_package.py
+        run: python3 tests/check_package.py --require-php
       - name: Verify the pinned archive can be downloaded and contains release files
         run: |
           set -euo pipefail
@@ -34,7 +38,16 @@ jobs:
               required |= {"application/libraries/Calendar_layers.php", "application/libraries/Calendar_subscription.php", "application/controllers/Calendar_feed.php", "assets/js/utils/calendar_default_view.min.js", "application/views/pages/calendar.php"}
               required |= {"application/libraries/Calendar_privacy.php", "application/libraries/Calendar_identity.php", "application/libraries/Caldav_journal.php", "application/controllers/Caldav_settings.php", "application/views/pages/outlook_settings.php"}
               required |= {"application/controllers/Booking_confirmation.php", "application/controllers/Data_maintenance.php", "application/libraries/Mirotalk_booking.php", "application/views/pages/data_maintenance.php", "application/views/pages/booking_confirmation.php", "assets/js/pages/data_maintenance.min.js", "assets/js/components/appointments_modal.min.js"}
+              required |= {"application/libraries/Owavi_archive.php", "application/libraries/Owavi_slots.php", "application/views/pages/owavi_booking.php", "application/views/pages/owavi_confirmation.php", "application/views/components/customer_archive.php", "assets/js/pages/owavi_booking.js", "assets/js/pages/customer_archive.js", "assets/js/pages/owavi_booking.min.js", "assets/js/pages/customer_archive.min.js", "application/migrations/074_add_owavi_booking_fields.php", "assets/owavi/architecture.webp", "assets/owavi/OFL.txt", "assets/owavi/owavi-v4.min.css", "assets/owavi/dm-regular.ttf", "assets/owavi/dm-bold.ttf"}
               assert required <= names, required - names
+              assert b"owavi-portal-enabled" in archive.read("application/views/pages/booking_settings.php")
+              assert b"download-appointment-ics" in archive.read("application/views/pages/owavi_confirmation.php")
+              assert b"calendar-scale" in archive.read("application/views/pages/calendar.php")
+              assert b"owavi_local_restore" in archive.read("application/controllers/Caldav.php")
+              assert b"owavi_local_restore" in archive.read("application/controllers/Google.php")
+              assert b"owavi_slots" in archive.read("application/controllers/Booking.php")
+              assert b"OWAVI01" in archive.read("assets/js/pages/customer_archive.js")
+              assert b"Simuler la confirmation" not in archive.read("application/views/pages/owavi_booking.php")
               assert b"remote_cancel_confirmed" in archive.read("application/libraries/Caldav_journal.php")
               assert b"Calendar_privacy::maskRows" in archive.read("application/controllers/Calendar.php")
               assert b"Calendar_privacy::mask" in archive.read("application/models/Unavailabilities_model.php")

@@ -1,6 +1,29 @@
-# Easy!Appointments LAB — OWAVI cycle des rendez-vous et maintenance 1.6.1~ynh13
+# Easy!Appointments LAB — OWAVI V4 · YunoHost 1.6.1~ynh14
 
-Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `aee238375a63bdecb3c4d5ad8d4e23214a091e23` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/aee238375a63bdecb3c4d5ad8d4e23214a091e23). Les branches `baikal-central-v2`, `baikal-ics-lab-v3` et `baikal-audit-lab-v4`, `baikal-audit-batch-lab-v5`, `baikal-supervision-lab-v6`, `baikal-layers-lab-v7`, ainsi que le paquet de production, restent inchangés.
+Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `66163ecd9e2f6c70dd0cd3f01c0216ac737b00fb` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/66163ecd9e2f6c70dd0cd3f01c0216ac737b00fb). Les branches `baikal-central-v2`, `baikal-ics-lab-v3` et `baikal-audit-lab-v4`, `baikal-audit-batch-lab-v5`, `baikal-supervision-lab-v6`, `baikal-layers-lab-v7`, ainsi que le paquet de production, restent inchangés.
+
+## Version ~ynh14 · Portail OWAVI, agenda et données clients
+
+### Essayer le portail sans changer le parcours par défaut
+
+Après la sauvegarde et la mise à jour du LAB, ouvrir `/index.php/booking?owavi=1`. Cette adresse permet de prendre un **vrai rendez-vous** sur le LAB. Utiliser des adresses de test et des calendriers dédiés. Le parcours classique reste disponible via `?owavi=0`. L’administrateur peut choisir OWAVI par défaut dans **Paramètres → Paramètres de réservation → Portail de réservation OWAVI**. Désactiver cette option pour revenir immédiatement à la présentation classique. Les liens de modification et d’annulation continuent de passer par le parcours classique.
+
+L’interface en français réutilise le graphisme fourni de la V3 et les polices DM Sans sous licence OFL. Les trois suggestions privilégient plusieurs jours. Le calendrier complet est chargé à la demande. Le prestataire, la prestation, les règles de réservation, les champs obligatoires, les indisponibilités et les contrôles de conflit restent ceux du LAB. Le champ sujet utilise les notes de rendez-vous, selon les réglages des champs. La modalité dépend de MiroTalk et des options du service. Le formulaire de confirmation enregistre le rendez-vous via `booking/register`. L’organisation est un champ du rendez-vous, distinct des champs personnalisés des clients. Les changements de fuseau conservent l’instant sélectionné.
+
+### Administration
+
+L’identité de l’application est à droite. En grille, choisir 24 heures, 7 h – 21 h ou détail de 15 minutes. L’échelle mémorisée dans le navigateur ne modifie aucun horaire de travail. Les cases EA, Baïkal et Outlook conservent leur rôle de filtres visuels.
+
+Dans **Clients**, sélectionner une fiche pour faire apparaître sa suppression selon les droits. Les rendez-vous rattachés et les notifications d’annulation non traitées empêchent cette action. Un administrateur peut ouvrir **Exporter / restaurer** ou **Paramètres → Gestion des données**. L’effacement groupé conserve ses protections et n’est jamais nécessaire pour tester l’export.
+
+### Export et récupération
+
+1. Exporter sur HTTPS avec une phrase secrète de 16 caractères minimum, saisie deux fois. La conserver hors du fichier. Le navigateur convertit l’export signé en fichier chiffré `.owavi`. Le serveur ne reçoit pas la phrase.
+2. Choisir le fichier, saisir la phrase et prévisualiser. Tester d’abord sur les mêmes données. Si rien n’a changé, aucune ligne ne doit être à ajouter.
+3. Avant une vraie récupération, sauvegarder le LAB. La restauration exige la même URL, le même mot de passe de base de données du LAB, des prestataires et services compatibles, la réservation publique temporairement fermée et les notifications soldées. Une fiche modifiée ou un chevauchement avec un événement local empêche l’import. Aucun écrasement. Seule la confirmation **RESTAURER** avec aperçu à jour autorise une transaction d’insertion.
+4. Les rendez-vous restaurés ont de nouveaux liens de gestion. Ils occupent l’agenda EA et ne recréent pas de miroirs Baïkal ou Google. Aucune invitation, notification, synchronisation d’écriture ni webhook n’est lancé par l’import. Contrôler les créneaux par rapport aux calendriers distants avant de rouvrir les réservations. Les anciens liens de réunion éventuellement présents dans les fiches ne provisionnent pas de nouvelle salle.
+
+Le fichier inclut toutes les fiches clients et les rendez-vous EA passés et futurs encore présents, avec les notes et les liens de réunion. Les événements externes, indisponibilités, consentements, historiques, identifiants de synchronisation, comptes et paramètres n’y figurent pas. Limite de 12 Mio pour le contenu signé, sous réserve de la taille POST PHP et serveur. Pour un retour intégral, un changement d’instance ou une base volumineuse, conserver la sauvegarde YunoHost complète. La migration 074 ajoute deux colonnes. Ne pas rétrograder le schéma manuellement.
 
 ## Nouveauté ~ynh13 : cycle des rendez-vous, réservation et maintenance
 
@@ -58,56 +81,83 @@ Exporter le rapport JSON, page par page, après les éventuelles vérifications.
 
 ## Contrôles effectués
 
-- [CI générale](https://github.com/pandor789/easyappointments/actions/runs/53149140529) : PHP 8.2/8.3/8.4 et compilation frontend.
-- [Baïkal](https://github.com/pandor789/easyappointments/actions/runs/53149140587) : quatre combinaisons 0.10.1/0.13.1, Basic/Digest, PHP 8.5 ; parcours HTTP/Chrome : supervision globale et mobile, courriels Mailpit, vérification groupée de 24 lignes éligibles, source historique exclue, détection de doublon/projection et coïncidence, export expurgé, intégrité DB/DAV, reprise après coupure, superposition des trois couches sous Chromium, accès HTTP privé ICS (GET/HEAD, anonymisation, régénération, révocation), titres personnalisables et annulation distante opt-in confirmée après délai, emails réels sur Mailpit, protection des annulations groupées.
-- [ICS](https://github.com/pandor789/easyappointments/actions/runs/53149140530) : PHP 8.2/8.5, données fictives ; fuseaux hiver/été, UID stable, classification des miroirs vérifiés, noms et formats de titre.
-- [Compilation de l'archive et upgrade/restore jetable](https://github.com/pandor789/easyappointments/actions/runs/53149350626) : archive du ~ynh12 épinglée, base MariaDB 10.11 isolée, upgrade et restauration SQL vers une seconde base, 24 correspondances historiques préservées à l'identique.
+Les tests V4 couvrent la réservation OWAVI à 1 440, 820 et 390 px, les changements de fuseau, le contrôle du consentement, le fichier ICS de confirmation, la conservation de la saisie et le positionnement des événements à 10 h après redimensionnement. Ils vérifient la suppression individuelle avec et sans rendez-vous, le chiffrement dans Chromium, le refus d’une mauvaise phrase, l’intégrité du fichier, la validité de l’aperçu et la récupération des rendez-vous passés et futurs sans réécriture distante.
+
+- [CI générale](https://github.com/pandor789/easyappointments/actions/runs/53160466976) : PHP 8.2/8.3/8.4 et compilation frontend.
+- [Baïkal](https://github.com/pandor789/easyappointments/actions/runs/53160466957) : quatre combinaisons 0.10.1/0.13.1, Basic/Digest, PHP 8.5 ; parcours HTTP/Chrome : supervision globale et mobile, courriels Mailpit, vérification groupée de 24 lignes éligibles, source historique exclue, détection de doublon/projection et coïncidence, export expurgé, intégrité DB/DAV, reprise après coupure, superposition des trois couches sous Chromium, accès HTTP privé ICS (GET/HEAD, anonymisation, régénération, révocation), titres personnalisables et annulation distante opt-in confirmée après délai, emails réels sur Mailpit, protection des annulations groupées.
+- [ICS](https://github.com/pandor789/easyappointments/actions/runs/53160467036) : PHP 8.2/8.5, données fictives ; fuseaux hiver/été, UID stable, classification des miroirs vérifiés, noms et formats de titre.
+- [Compilation de l'archive et upgrade/restore jetable](https://github.com/pandor789/easyappointments/actions/runs/53160782581) : archive du ~ynh13 épinglée, base MariaDB 10.11 isolée, upgrade et restauration SQL vers une seconde base, 24 correspondances historiques préservées à l'identique.
 - Ce dépôt vérifie l'identité, les helpers, la configuration, les scripts backup/restore/upgrade et le téléchargement et SHA-256 de l'archive. Les helpers YunoHost sont simulés pour ces tests, pas un package_check LXC complet.
 - Un test réel Outlook publié et la validation YunoHost sur votre LAB restent indispensables. Aucune opération sur le serveur réel n'a été exécutée.
 
-## Upgrade du LAB existant (1.6.1~ynh12)
+## Upgrade du LAB existant (1.6.1~ynh13)
 
 Vérifier l'ID et le domaine de test ; respecter le succès de la sauvegarde. Ne jamais substituer l'ID de production.
 
 ```bash
 sudo yunohost app info easyappointments-lab
+```
+
+Continuer uniquement si le domaine est `rdv-test.owavi.com` et que la version est bien `1.6.1~ynh13`.
+
+```bash
 sudo yunohost backup create --apps easyappointments-lab && \
-sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-booking-lab-v10
+sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-owavi-lab-v11
 sudo yunohost app info easyappointments-lab
 ```
 
-Le script conserve `config.php`, `storage/`, `application/config/email.php` et la base LAB. Il stoppe les travailleurs et efface les approbations pendant upgrade/restauration/changement d'URL. Ne jamais lancer `console install` ou `console migrate fresh` sur une base existante. Pour revenir en arrière, restaurer une sauvegarde YunoHost LAB vérifiée ; ne pas rétrograder le schéma par une commande SQL.
+Avant de remplacer les fichiers puis avant la migration, le script vérifie l’adresse du LAB, le serveur SQL local, la base et l’utilisateur SQL réellement définis dans `config.php`. Une différence bloque la mise à jour. Ne communiquez aucun mot de passe pour diagnostiquer un refus. Le script conserve `config.php`, `storage/`, `application/config/email.php` et la base LAB. Il stoppe les travailleurs et efface les approbations pendant upgrade/restauration/changement d'URL. Ne jamais lancer `console install` ou `console migrate fresh` sur une base existante. Pour revenir en arrière, restaurer une sauvegarde YunoHost LAB vérifiée ; ne pas rétrograder le schéma par une commande SQL.
 
-## Recette fonctionnelle avant toute réactivation
+## Vérifications après mise à jour
 
-1. Vérifier l'accès administrateur de `rdv-test.owavi.com`. Réserver les tests à des données fictives, un compte Baïkal/calendrier de test et un calendrier Outlook dédié.
-2. Dans Paramètres → Intégrations → Baïkal / CalDAV, créer un rendez-vous test, vérifier son miroir, le déplacer dans les deux sens et vérifier l’absence de doublon.
-3. Créer, modifier, puis supprimer une indisponibilité locale : aucune écriture distante. Pour les anciennes copies, consulter le nombre de correspondances en attente ; ne rien effacer automatiquement.
-4. Dans Paramètres → Intégrations → Outlook / ICS, coller l'URL de publication du calendrier de test (HTTPS). Choisir le prestataire, connecter, vérifier le statut. Créer, modifier, supprimer un événement test et actualiser la publication quand Microsoft la met à jour. Vérifier la disponibilité sur le formulaire public et l'absence de copie dans Baïkal.
-5. Le test doit rester purement local au LAB ; ne pas renseigner un agenda de production et ne pas activer les notifications tant que le SMTP de test n'a pas été vérifié.
+1. Vérifier la version `1.6.1~ynh14` et le domaine `rdv-test.owavi.com`. Le portail reste facultatif. Ouvrir `/index.php/booking?owavi=1` et comparer avec `/index.php/booking?owavi=0`. La dernière validation enregistre un rendez-vous. La synchronisation manuelle et les actions métier peuvent écrire immédiatement, même avec les tâches planifiées arrêtées.
+2. Dans **Calendrier**, passer de la vue 24 heures à la vue détaillée et revenir. Vérifier le fuseau du prestataire et le positionnement des rendez-vous. La désactivation d’une couche ne libère aucun créneau.
+3. Dans **Clients**, exporter puis prévisualiser le même fichier. À données inchangées, le nombre de fiches et de rendez-vous à récupérer doit être nul. Ce contrôle ne nécessite aucune suppression ni validation de restauration.
+4. Avant toute réservation de test, vérifier que les prestataires du LAB ne sont reliés qu’à des calendriers dédiés aux essais. Vérifier aussi les courriels en attente, les adresses de test et la configuration SMTP conservée. L’activation d’une tâche traite aussi son historique en attente. Laisser les tâches arrêtées en cas de doute.
+5. Avec des données fictives, créer une indisponibilité locale. Vérifier qu’elle bloque le portail et n’apparaît pas dans Baïkal. Contrôler un événement Outlook en hiver puis en été en comparant la même heure locale et le même fuseau. Seules les plages occupées doivent apparaître. Après 20 minutes sans actualisation d’un abonnement, les réservations concernées peuvent être bloquées.
+6. Sur les comptes de test, réserver, vérifier le lien ICS et le miroir Baïkal, déplacer le rendez-vous dans Thunderbird sur le calendrier Baïkal, puis synchroniser. Vérifier qu’un seul rendez-vous subsiste avec le nouvel horaire et qu’un seul message de mise à jour arrive par destinataire. Pour l’annulation depuis Thunderbird, utiliser exclusivement un rendez-vous fictif et la politique d’annulation distante explicitement activée. Sans celle-ci, la disparition du miroir appelle une revue manuelle. Le flux ICS Easy!Appointments reste en lecture seule.
 
-Une fois la lecture validée, activer uniquement le travailleur Outlook (toutes les cinq minutes) :
+## Tâches planifiées du LAB
+
+Contrôle en lecture seule après la mise à jour
+
+```bash
+sudo systemctl list-timers 'easyappointments-lab-*' --all --no-pager
+```
+
+Après validation de l’URL Outlook de test, le minuteur Outlook peut être réactivé séparément. Il effectue une lecture toutes les cinq minutes.
 
 ```bash
 sudo touch /etc/yunohost/apps/easyappointments-lab/outlook-approved
 sudo systemctl enable --now easyappointments-lab-outlook.timer
+```
+
+Après validation des calendriers de test, des destinataires et des files d’attente, autoriser le traitement Baïkal. Le même marqueur sert aux notifications. Leur minuteur reste distinct.
+
+```bash
+sudo touch /etc/yunohost/apps/easyappointments-lab/workers-approved
+sudo systemctl enable --now easyappointments-lab-sync.timer
+```
+
+Activer les notifications uniquement après vérification de la destination SMTP de test et des messages en attente.
+
+```bash
+sudo systemctl enable --now easyappointments-lab-notifications.timer
 sudo systemctl list-timers 'easyappointments-lab-*' --all --no-pager
 ```
 
-Suspendre uniquement Outlook :
+Pour suspendre les trois tâches planifiées du LAB, sans effacer de rendez-vous
 
 ```bash
-sudo systemctl disable --now easyappointments-lab-outlook.timer
-sudo systemctl stop easyappointments-lab-outlook.service
-sudo rm -f /etc/yunohost/apps/easyappointments-lab/outlook-approved
+sudo systemctl disable --now easyappointments-lab-{sync,notifications,outlook}.timer
+sudo systemctl stop easyappointments-lab-{sync,notifications,outlook}.service
+sudo rm -f /etc/yunohost/apps/easyappointments-lab/{workers,outlook}-approved
 ```
-
-Le worker CalDAV est distinct, et le worker notifications nécessite aussi un serveur SMTP de test et des destinataires fictifs. L'ancien paquet reste documenté sur [baikal-central-v2](https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-central-v2). La refonte graphique complète est une étape ultérieure.
 
 ## Installation initiale (LAB seulement)
 
 ```bash
-sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-booking-lab-v10 \
+sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-owavi-lab-v11 \
   -a "domain=rdv-test.owavi.com&init_main_permission=admins&language=french"
 ```
 
