@@ -39,8 +39,24 @@ jobs:
               required |= {"application/libraries/Calendar_privacy.php", "application/libraries/Calendar_identity.php", "application/libraries/Caldav_journal.php", "application/controllers/Caldav_settings.php", "application/views/pages/outlook_settings.php"}
               required |= {"application/controllers/Booking_confirmation.php", "application/controllers/Data_maintenance.php", "application/libraries/Mirotalk_booking.php", "application/views/pages/data_maintenance.php", "application/views/pages/booking_confirmation.php", "assets/js/pages/data_maintenance.min.js", "assets/js/components/appointments_modal.min.js"}
               required |= {"application/libraries/Owavi_archive.php", "application/libraries/Owavi_slots.php", "application/views/pages/owavi_booking.php", "application/views/pages/owavi_confirmation.php", "application/views/components/customer_archive.php", "assets/js/pages/owavi_booking.js", "assets/js/pages/customer_archive.js", "assets/js/pages/owavi_booking.min.js", "assets/js/pages/customer_archive.min.js", "application/migrations/074_add_owavi_booking_fields.php", "assets/owavi/architecture.webp", "assets/owavi/OFL.txt", "assets/owavi/owavi-v4.min.css", "assets/owavi/dm-regular.ttf", "assets/owavi/dm-bold.ttf"}
+              required |= {"application/libraries/Agenda_cleanup.php", "application/libraries/Provider_agenda.php",
+                           "application/views/components/provider_agenda.php", "assets/js/pages/provider_agenda.js",
+                           "assets/js/pages/provider_agenda.min.js", "application/views/pages/owavi_message.php",
+                           "assets/img/logo.png", "assets/img/favicon.ico"}
               assert required <= names, required - names
-              assert b"owavi-portal-enabled" in archive.read("application/views/pages/booking_settings.php")
+              assert b"Gestionnaire de RDV" in archive.read("application/views/components/backend_header.php")
+              assert b"rdv-open" in archive.read("application/views/pages/calendar.php")
+              assert b"rdv-apply" in archive.read("application/views/components/provider_agenda.php")
+              assert b"bulk_recipient" in archive.read("application/libraries/Appointment_notification_outbox.php")
+              assert b"Agenda_cleanup::apply" in archive.read("application/controllers/Data_maintenance.php")
+              assert b"provider_agenda" in archive.read("application/controllers/Calendar.php")
+              assert b"owavi-portal-enabled" not in archive.read("application/views/pages/booking_settings.php")
+              assert b"view('pages/booking')" not in archive.read("application/controllers/Booking.php")
+              portal = archive.read("application/views/pages/owavi_booking.php").decode()
+              assert "Prise de rendez-vous" in portal and "En Présentiel" in portal
+              assert all(x not in portal for x in ("Espace professionnel","Version classique","owavi=0"))
+              assert b"cancel-dialog" in archive.read("application/views/pages/owavi_booking.php")
+              assert archive.read("assets/img/logo.png")[:4].hex() == "89504e47"
               assert b"download-appointment-ics" in archive.read("application/views/pages/owavi_confirmation.php")
               assert b"calendar-scale" in archive.read("application/views/pages/calendar.php")
               assert b"owavi_local_restore" in archive.read("application/controllers/Caldav.php")

@@ -1,2 +1,2 @@
-Separate Easy!Appointments 1.6.1 staging instance with the optional OWAVI V4 portal, 24-hour view and encrypted customer and appointment recovery.
-The LAB uses a separate database and system user. Baikal, Outlook and mail timers stay disabled after installation or upgrade.
+Isolated Easy!Appointments 1.6.1 staging package with one booking portal, provider history, confirmed batch cancellations and encrypted export.
+Baikal, Outlook and mail timers are disabled after installation or upgrade. Check all test destinations before enabling them.
