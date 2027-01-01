@@ -31,7 +31,11 @@ jobs:
               assert archive.testzip() is None
               names = set(archive.namelist())
               required = {"index.php", "vendor/autoload.php", "application/migrations/073_outlook_sources_and_export_scope.php", "application/controllers/Outlook_settings.php", "application/libraries/Outlook_calendar_store.php", "assets/js/http/caldav_http_client.min.js", "application/libraries/Caldav_held_review.php", "application/libraries/Calendar_supervision.php", "assets/js/http/booking_http_client.min.js", "assets/js/http/caldav_settings_http_client.min.js", "assets/js/pages/caldav_settings.min.js"}
+              required |= {"application/libraries/Calendar_layers.php", "application/libraries/Calendar_subscription.php", "application/controllers/Calendar_feed.php", "assets/js/utils/calendar_default_view.min.js", "application/views/pages/calendar.php"}
               assert required <= names, required - names
+              assert b"calendar-layer-outlook" in archive.read("application/views/pages/calendar.php")
+              assert b"fc-layer-" in archive.read("assets/js/utils/calendar_default_view.min.js")
+              assert b"ea-subscription" in archive.read("application/views/pages/caldav_settings.php")
               assert "config.php" not in names and "application/controllers/Baikal_acceptance.php" not in names
               assert b"held_inventory" in archive.read("assets/js/http/caldav_settings_http_client.min.js")
               assert b"held-review-load" in archive.read("application/views/pages/caldav_settings.php")

@@ -1,6 +1,14 @@
-# Easy!Appointments LAB — OWAVI centre de supervision 1.6.1~ynh9
+# Easy!Appointments LAB — OWAVI calendriers superposables 1.6.1~ynh10
 
-Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `dedb215676e84b54b1a39c132c284714426bdb0a` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/dedb215676e84b54b1a39c132c284714426bdb0a). Les branches `baikal-central-v2`, `baikal-ics-lab-v3` et `baikal-audit-lab-v4`, `baikal-audit-batch-lab-v5`, ainsi que le paquet de production, restent inchangés.
+Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `6fbb3c6f7fb376121939e1f1d320b7ba3262f999` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/6fbb3c6f7fb376121939e1f1d320b7ba3262f999). Les branches `baikal-central-v2`, `baikal-ics-lab-v3` et `baikal-audit-lab-v4`, `baikal-audit-batch-lab-v5`, `baikal-supervision-lab-v6`, ainsi que le paquet de production, restent inchangés.
+
+## Nouveauté ~ynh10 : trois couches de calendrier et abonnement ICS privé
+
+Dans la vue agenda standard, les cases Easy!Appointments, Baïkal et Outlook peuvent être activées indépendamment. Les rendez-vous locaux et restrictions restent distincts des projections Baïkal, et un miroir vérifié par le journal est affiché une seule fois si les deux sources sont activées. Les liens non vérifiés ont une couche séparée. Outlook affiche uniquement les plages occupées de son instantané récent, sans titre ni détails personnels. Les états de fraîcheur et de couverture sont affichés ; un instantané périmé ne signifie pas que les créneaux sont libres. Ce filtre n'affecte ni la disponibilité publique ni la synchronisation. Baïkal est lu depuis le dernier état local synchronisé, sans requête DAV supplémentaire. La vue tableau n'est pas modifiée. Pour une superposition complète, utiliser le filtre du prestataire ou « Tous » ; le filtre par service conserve la règle historique de la vue pour les restrictions propres au prestataire.
+
+Dans **Paramètres → Intégrations → Baïkal / CalDAV → Abonnement ICS Easy!Appointments**, choisir le prestataire et créer le lien. Ce flux en lecture seule contient seulement les rendez-vous de ce prestataire (titre générique, horaires, UID stable ; 90 jours passés et 365 jours futurs). Il ne publie ni les plages privées, ni les copies de Baïkal/Outlook, ni les noms, notes, liens ou adresses des clients. Le secret apparaît uniquement à sa création ; il peut être régénéré ou révoqué. Ne pas communiquer ce lien. Il peut être ajouté à Thunderbird via un agenda sur le réseau. Les rendez-vous déjà synchronisés avec Baïkal pourraient être affichés deux fois si les deux abonnements indépendants sont affichés dans Thunderbird.
+
+Le paquet crée une permission YunoHost dédiée `easyappointments-lab.calendar_feed`, administrateurs uniquement au départ. Pour un client externe sans session SSO, autoriser le groupe visiteurs **uniquement** sur cette permission (interface YunoHost > Utilisateurs > Groupes et permissions). Ne jamais ouvrir `easyappointments-lab.main` pour activer le flux. Seul le chemin de lecture exact est concerné ; sans jeton valide, l'application ne retourne pas de calendrier. Les journaux d'accès NGINX de ce chemin sont désactivés ; les journaux d'autres intermédiaires et des clients restent hors contrôle du paquet. Ne pas activer d'accès extérieur si ce flux n'est pas utilisé. Tester l'accès YunoHost réel après installation : les tests CI utilisent une infrastructure jetable et ne valident pas SSOwat en service.
 
 ## Nouveauté ~ynh9 : centre de supervision des calendriers
 
@@ -43,7 +51,7 @@ Vérifier l'ID et le domaine de test ; respecter le succès de la sauvegarde. Ne
 ```bash
 sudo yunohost app info easyappointments-lab
 sudo yunohost backup create --apps easyappointments-lab && \
-sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-supervision-lab-v6
+sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-layers-lab-v7
 sudo yunohost app info easyappointments-lab
 ```
 
@@ -78,7 +86,7 @@ Le worker CalDAV est distinct, et le worker notifications nécessite aussi un se
 ## Installation initiale (LAB seulement)
 
 ```bash
-sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-supervision-lab-v6 \
+sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-layers-lab-v7 \
   -a "domain=rdv-test.owavi.com&init_main_permission=admins&language=french"
 ```
 

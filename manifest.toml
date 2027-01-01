@@ -3,7 +3,7 @@ id = "easyappointments-lab"
 name = "Easy!Appointments LAB"
 description.en = "Isolated OWAVI staging instance for Baikal and read-only Outlook calendars"
 description.fr = "Instance de préproduction OWAVI isolée pour Baïkal et Outlook en lecture seule"
-version = "1.6.1~ynh9"
+version = "1.6.1~ynh10"
 maintainers = ["pandor789"]
 
 [upstream]
@@ -39,8 +39,8 @@ ram.runtime = "100M"
 
 [resources]
     [resources.sources.main]
-    url = "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-supervision-dedb215/ea-lab-dedb215.zip"
-    sha256 = "a8dbf06e8e7533b4de4d730e21a36a5f0ccfdbcc65a42738a50520602a2c53db"
+    url = "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-layers-6fbb3c6/ea-lab-6fbb3c6.zip"
+    sha256 = "b00170903481eb9ad53a31cc3a318bda6e600d1cd57f082835f18f616d0ce644"
     in_subdir = false
 
     [resources.system_user]
@@ -50,6 +50,10 @@ ram.runtime = "100M"
 
     [resources.permissions]
     main.url = "/"
+    calendar_feed.url = "re:/index[.]php/calendar_feed/read$"
+    calendar_feed.allowed = ["admins"]
+    calendar_feed.show_tile = false
+    calendar_feed.auth_header = false
 
     [resources.apt]
     packages = "mariadb-server, php8.5-mbstring, php8.5-gd, php8.5-curl, php8.5-mysql, php8.5-xml"

@@ -9,10 +9,16 @@ assert manifest["id"] == "easyappointments-lab"
 assert manifest["integration"]["multi_instance"] is False
 assert manifest["install"]["init_main_permission"]["default"] == "admins"
 assert manifest["resources"]["database"]["type"] == "mysql"
+permissions = manifest["resources"]["permissions"]
+assert permissions["main"] == {"url": "/"}
+assert permissions["calendar_feed"] == {"url": "re:/index[.]php/calendar_feed/read$", "allowed": ["admins"], "show_tile": False, "auth_header": False}
+nginx = (root / "conf/nginx.conf").read_text()
+assert "location = __PATH__/index.php/calendar_feed/read {" in nginx
+assert "access_log off;" in nginx.split("location = __PATH__/index.php/calendar_feed/read {", 1)[1].split("}", 1)[0]
 assert "php8.5" in manifest["resources"]["apt"]["packages"]
-assert manifest["version"] == "1.6.1~ynh9"
-assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-supervision-dedb215/ea-lab-dedb215.zip"
-assert manifest["resources"]["sources"]["main"]["sha256"] == "a8dbf06e8e7533b4de4d730e21a36a5f0ccfdbcc65a42738a50520602a2c53db"
+assert manifest["version"] == "1.6.1~ynh10"
+assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-layers-6fbb3c6/ea-lab-6fbb3c6.zip"
+assert manifest["resources"]["sources"]["main"]["sha256"] == "b00170903481eb9ad53a31cc3a318bda6e600d1cd57f082835f18f616d0ce644"
 config = (root / "conf/config.php").read_text()
 assert "__DB_NAME__" in config and "__DB_USER__" in config and "__DB_PWD__" in config
 assert "'mail.invalid'" in (root / "conf/email.php").read_text()
