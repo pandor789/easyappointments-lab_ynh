@@ -48,7 +48,12 @@ jobs:
               assert required <= names, required - names
               assert {"application/libraries/Mail_attempt.php","application/migrations/075_create_mail_attempts.php","application/controllers/Mail_center.php","application/views/pages/mail_center.php"} <= names
               assert b"mail_center" in archive.read("application/views/components/settings_nav.php")
-              assert b"~ynh21" in archive.read("application/config/app.php")
+              assert b"~ynh22" in archive.read("application/config/app.php")
+              assert b"Cancellation_history::record" in archive.read("application/libraries/Caldav_journal.php")
+              assert b"Cancellation_history::restore" in archive.read("application/controllers/Deleted_appointments.php")
+              assert b"deleted-bookings" in archive.read("application/views/pages/deleted_appointments.php")
+              assert b"deleted_appointments/apply" in archive.read("assets/js/pages/deleted_appointments.js")
+              assert b"cancellation_history" in archive.read("application/migrations/076_create_cancellation_history.php")
               assert b"reset_data" in archive.read("assets/js/pages/data_maintenance.min.js")
               assert b"purge-preview" in archive.read("application/views/pages/data_maintenance.php")
               assert b"reset_data" in archive.read("application/controllers/Data_maintenance.php")
