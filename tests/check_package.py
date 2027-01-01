@@ -10,9 +10,9 @@ assert manifest["integration"]["multi_instance"] is False
 assert manifest["install"]["init_main_permission"]["default"] == "admins"
 assert manifest["resources"]["database"]["type"] == "mysql"
 assert "php8.5" in manifest["resources"]["apt"]["packages"]
-assert manifest["version"] == "1.6.1~ynh8"
-assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-batch-review-db7eac7/ea-lab-db7eac7.zip"
-assert manifest["resources"]["sources"]["main"]["sha256"] == "6abe4240fb99f2da0cb41158c03cdfbdc18161b70936909c90cafaf379625800"
+assert manifest["version"] == "1.6.1~ynh9"
+assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-supervision-dedb215/ea-lab-dedb215.zip"
+assert manifest["resources"]["sources"]["main"]["sha256"] == "a8dbf06e8e7533b4de4d730e21a36a5f0ccfdbcc65a42738a50520602a2c53db"
 config = (root / "conf/config.php").read_text()
 assert "__DB_NAME__" in config and "__DB_USER__" in config and "__DB_PWD__" in config
 assert "'mail.invalid'" in (root / "conf/email.php").read_text()

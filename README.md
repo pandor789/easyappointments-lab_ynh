@@ -1,6 +1,14 @@
-# Easy!Appointments LAB — OWAVI audit groupé et plan de régularisation 1.6.1~ynh8
+# Easy!Appointments LAB — OWAVI centre de supervision 1.6.1~ynh9
 
-Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `db7eac7a3770b484aefbb156450c8f9b48429e0f` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/db7eac7a3770b484aefbb156450c8f9b48429e0f). Les branches `baikal-central-v2`, `baikal-ics-lab-v3` et `baikal-audit-lab-v4`, ainsi que le paquet de production, restent inchangés.
+Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `dedb215676e84b54b1a39c132c284714426bdb0a` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/dedb215676e84b54b1a39c132c284714426bdb0a). Les branches `baikal-central-v2`, `baikal-ics-lab-v3` et `baikal-audit-lab-v4`, `baikal-audit-batch-lab-v5`, ainsi que le paquet de production, restent inchangés.
+
+## Nouveauté ~ynh9 : centre de supervision des calendriers
+
+Dans **Paramètres → Intégrations → Baïkal / CalDAV → Centre de supervision**, sélectionner le prestataire et l'horizon 7, 30 ou 90 jours. Le diagnostic examine en lecture seule les événements du calendrier Baïkal actuel, les rendez-vous et restrictions locaux, le journal et l'instantané Outlook disponible. Il n'effectue ni synchronisation, ni correction, ni suppression. Les miroirs attendus, coïncidences horaires, UID distants répétés et conflits de réservation sont distingués ; les compteurs représentent des paires d'éléments. Outlook conserve uniquement des plages occupées fusionnées, sans UID ni titres. Les sources indisponibles rendent l'audit partiel. Les limites de sécurité sont 3000 lignes/occurrences par ensemble, 100000 comparaisons et 100 constats affichés. Les 24 correspondances historiques se vérifient toujours dans le module dédié, même hors de la fenêtre temporelle. Le rapport de synthèse JSON ne contient aucun détail d'agenda.
+
+Les zones d'indisponibilité, pauses et restrictions locales ne sont jamais exportées dans Baïkal, y compris au niveau de la méthode d'écriture. Les rendez-vous clients dont le miroir est vérifié continuent à se synchroniser dans les deux sens. Les confirmations de réservation attendent aussi une disponibilité Outlook vérifiée. Le client conserve son invitation ICS ; le prestataire et les autres destinataires internes d'un rendez-vous synchronisé par Baïkal reçoivent un email sans invitation supplémentaire, pour réduire les doublons. Les notifications ne sont pas déclenchées par l'audit. Les compteurs de notification sont des états de dossiers dans l'outbox, et non une preuve de réception SMTP individuelle.
+
+Le formulaire public montre trois horaires pour la date sélectionnée et permet d'afficher les autres ; une sélection explicite est requise lors d'une nouvelle réservation. La modale de gestion d'un rendez-vous défile sur petit écran. Il s'agit d'une amélioration ergonomique ciblée, pas d'une refonte complète.
 
 ## Nouveauté ~ynh8 : audit groupé, doublons et propositions en lecture seule
 
@@ -21,21 +29,21 @@ Exporter le rapport JSON, page par page, après les éventuelles vérifications.
 
 ## Contrôles effectués
 
-- [CI générale](https://github.com/pandor789/easyappointments/actions/runs/53078331226) : PHP 8.2/8.3/8.4 et compilation frontend.
-- [Baïkal](https://github.com/pandor789/easyappointments/actions/runs/53078331225) : quatre combinaisons 0.10.1/0.13.1, Basic/Digest, PHP 8.5 ; parcours HTTP/Chrome : vérification groupée de 24 lignes éligibles, source historique exclue, détection de doublon/projection et coïncidence, export expurgé, intégrité DB/DAV et reprise après coupure.
-- [ICS](https://github.com/pandor789/easyappointments/actions/runs/53078331222) : PHP 8.2/8.5, données fictives.
-- [Compilation de l'archive et upgrade/restore jetable](https://github.com/pandor789/easyappointments/actions/runs/53078465585) : archive du ~ynh7 épinglée, base MariaDB 10.11 isolée, upgrade et restauration SQL vers une seconde base, 24 correspondances historiques préservées à l'identique.
+- [CI générale](https://github.com/pandor789/easyappointments/actions/runs/53117108247) : PHP 8.2/8.3/8.4 et compilation frontend.
+- [Baïkal](https://github.com/pandor789/easyappointments/actions/runs/53117108227) : quatre combinaisons 0.10.1/0.13.1, Basic/Digest, PHP 8.5 ; parcours HTTP/Chrome : supervision globale et mobile, courriels Mailpit, vérification groupée de 24 lignes éligibles, source historique exclue, détection de doublon/projection et coïncidence, export expurgé, intégrité DB/DAV et reprise après coupure.
+- [ICS](https://github.com/pandor789/easyappointments/actions/runs/53117108267) : PHP 8.2/8.5, données fictives.
+- [Compilation de l'archive et upgrade/restore jetable](https://github.com/pandor789/easyappointments/actions/runs/53117348236) : archive du ~ynh8 épinglée, base MariaDB 10.11 isolée, upgrade et restauration SQL vers une seconde base, 24 correspondances historiques préservées à l'identique.
 - Ce dépôt vérifie l'identité, les helpers, la configuration, les scripts backup/restore/upgrade et le téléchargement et SHA-256 de l'archive. Les helpers YunoHost sont simulés pour ces tests, pas un package_check LXC complet.
 - Un test réel Outlook publié et la validation YunoHost sur votre LAB restent indispensables. Aucune opération sur le serveur réel n'a été exécutée.
 
-## Upgrade du LAB existant (1.6.1~ynh7)
+## Upgrade du LAB existant (1.6.1~ynh8)
 
 Vérifier l'ID et le domaine de test ; respecter le succès de la sauvegarde. Ne jamais substituer l'ID de production.
 
 ```bash
 sudo yunohost app info easyappointments-lab
 sudo yunohost backup create --apps easyappointments-lab && \
-sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-audit-batch-lab-v5
+sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-supervision-lab-v6
 sudo yunohost app info easyappointments-lab
 ```
 
@@ -70,7 +78,7 @@ Le worker CalDAV est distinct, et le worker notifications nécessite aussi un se
 ## Installation initiale (LAB seulement)
 
 ```bash
-sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-audit-batch-lab-v5 \
+sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-supervision-lab-v6 \
   -a "domain=rdv-test.owavi.com&init_main_permission=admins&language=french"
 ```
 

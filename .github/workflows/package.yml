@@ -30,7 +30,7 @@ jobs:
           with zipfile.ZipFile("release.zip") as archive:
               assert archive.testzip() is None
               names = set(archive.namelist())
-              required = {"index.php", "vendor/autoload.php", "application/migrations/073_outlook_sources_and_export_scope.php", "application/controllers/Outlook_settings.php", "application/libraries/Outlook_calendar_store.php", "assets/js/http/caldav_http_client.min.js", "application/libraries/Caldav_held_review.php", "assets/js/http/caldav_settings_http_client.min.js", "assets/js/pages/caldav_settings.min.js"}
+              required = {"index.php", "vendor/autoload.php", "application/migrations/073_outlook_sources_and_export_scope.php", "application/controllers/Outlook_settings.php", "application/libraries/Outlook_calendar_store.php", "assets/js/http/caldav_http_client.min.js", "application/libraries/Caldav_held_review.php", "application/libraries/Calendar_supervision.php", "assets/js/http/booking_http_client.min.js", "assets/js/http/caldav_settings_http_client.min.js", "assets/js/pages/caldav_settings.min.js"}
               assert required <= names, required - names
               assert "config.php" not in names and "application/controllers/Baikal_acceptance.php" not in names
               assert b"held_inventory" in archive.read("assets/js/http/caldav_settings_http_client.min.js")
@@ -38,5 +38,8 @@ jobs:
               assert b"held-review-all" in archive.read("application/views/pages/caldav_settings.php")
               assert b"projection_exact" in archive.read("application/libraries/Caldav_held_review.php")
               assert b"held-review-plan-summary" in archive.read("assets/js/pages/caldav_settings.min.js")
+              assert b"supervision-run" in archive.read("application/views/pages/caldav_settings.php")
+              assert b"supervision" in archive.read("assets/js/http/caldav_settings_http_client.min.js")
+              assert b"aria-pressed" in archive.read("assets/js/http/booking_http_client.min.js")
           print("PINNED_LAB_ARCHIVE_OK")
           PY
