@@ -43,7 +43,24 @@ jobs:
                            "application/views/components/provider_agenda.php", "assets/js/pages/provider_agenda.js",
                            "assets/js/pages/provider_agenda.min.js", "application/views/pages/owavi_message.php",
                            "assets/img/logo.png", "assets/img/favicon.ico"}
+              required |= {"application/controllers/Credits.php", "application/views/pages/credits.php",
+                           "application/views/components/backend_footer.php", "application/views/pages/customers.php"}
               assert required <= names, required - names
+              assert b"~ynh16" in archive.read("application/config/app.php")
+              for view in ("calendar", "customers", "data_maintenance"):
+                  assert b"calendar?view=list" in archive.read(f"application/views/pages/{view}.php")
+              footer = archive.read("application/views/components/backend_footer.php")
+              assert b"rdv-credits" in footer and b"alextselegidis" not in footer and b"Software Development" not in footer
+              credits = archive.read("application/views/pages/credits.php")
+              assert all(x in credits for x in (b"Easy!Appointments", b"Alex Tselegidis", b"intelligence artificielle", b"GPL"))
+              assert b"maintenance-confirm-controls" in archive.read("application/views/pages/data_maintenance.php")
+              assert b"agendaCounts" in archive.read("application/controllers/Data_maintenance.php")
+              assert b"maintenance-provider" not in archive.read("assets/js/pages/data_maintenance.min.js")
+              for view in ("booking", "confirmation", "message"):
+                  view_html = archive.read(f"application/views/pages/owavi_{view}.php")
+                  assert b'class="brand"' not in view_html and b'<title>OWAVI' not in view_html
+              css = archive.read("assets/owavi/owavi-v4.min.css")
+              assert b"overline:before" not in css and b"overline::before" not in css
               assert b"Gestionnaire de RDV" in archive.read("application/views/components/backend_header.php")
               assert b"rdv-open" in archive.read("application/views/pages/calendar.php")
               assert b"rdv-apply" in archive.read("application/views/components/provider_agenda.php")
