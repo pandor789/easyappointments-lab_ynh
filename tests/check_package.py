@@ -15,10 +15,11 @@ assert permissions["calendar_feed"] == {"url": "re:/index[.]php/calendar_feed/re
 nginx = (root / "conf/nginx.conf").read_text()
 assert "location = __PATH__/index.php/calendar_feed/read {" in nginx
 assert "access_log off;" in nginx.split("location = __PATH__/index.php/calendar_feed/read {", 1)[1].split("}", 1)[0]
+assert "alias __INSTALL_DIR__/index.php;" in nginx.split("location = __PATH__/index.php/calendar_feed/read {", 1)[1].split("}", 1)[0]
 assert "php8.5" in manifest["resources"]["apt"]["packages"]
-assert manifest["version"] == "1.6.1~ynh12"
-assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-privacy-e17c0cf/ea-lab-e17c0cf.zip"
-assert manifest["resources"]["sources"]["main"]["sha256"] == "52eb9998a0aa15629448ddf5b9de7b0cf26aa95669c85a01c436d33e2aecdb4a"
+assert manifest["version"] == "1.6.1~ynh13"
+assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-booking-aee2383/ea-lab-aee2383.zip"
+assert manifest["resources"]["sources"]["main"]["sha256"] == "bd69b42ddafa730ac21beaae9bb44f2888e3cb5c79e25410e79df8aeacdd8f5f"
 config = (root / "conf/config.php").read_text()
 assert "__DB_NAME__" in config and "__DB_USER__" in config and "__DB_PWD__" in config
 assert "'mail.invalid'" in (root / "conf/email.php").read_text()

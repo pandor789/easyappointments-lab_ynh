@@ -1,6 +1,15 @@
-# Easy!Appointments LAB — OWAVI confidentialité des calendriers et fuseaux horaires 1.6.1~ynh12
+# Easy!Appointments LAB — OWAVI cycle des rendez-vous et maintenance 1.6.1~ynh13
 
-Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `e17c0cf5d9ccfe64630de8629ceedad0fee71755` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/e17c0cf5d9ccfe64630de8629ceedad0fee71755). Les branches `baikal-central-v2`, `baikal-ics-lab-v3` et `baikal-audit-lab-v4`, `baikal-audit-batch-lab-v5`, `baikal-supervision-lab-v6`, `baikal-layers-lab-v7`, ainsi que le paquet de production, restent inchangés.
+Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `aee238375a63bdecb3c4d5ad8d4e23214a091e23` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/aee238375a63bdecb3c4d5ad8d4e23214a091e23). Les branches `baikal-central-v2`, `baikal-ics-lab-v3` et `baikal-audit-lab-v4`, `baikal-audit-batch-lab-v5`, `baikal-supervision-lab-v6`, `baikal-layers-lab-v7`, ainsi que le paquet de production, restent inchangés.
+
+## Nouveauté ~ynh13 : cycle des rendez-vous, réservation et maintenance
+
+- Suppression/annulation explicite dans le formulaire d'édition et la revue des conflits, réservée aux rendez-vous EA contrôlés ; notification selon le flux existant, jamais de suppression des événements externes.
+- Maintenance administrateur avec aperçu, empreinte et confirmation : lots de 100 rendez-vous EA d'un prestataire, notifications aux rendez-vous futurs seulement, correspondances incertaines protégées. Effacement client après clôture des rendez-vous, traitement des notifications et désactivation de la réservation publique. Une erreur peut interrompre un lot partiellement terminé ; refaire un aperçu. Les sauvegardes et journaux ne sont pas effacés.
+- Confirmation de réservation avec téléchargement ICS individuel privé, stable et sans informations personnelles superflues. Les abonnements ICS restent en lecture seule. La route NGINX dédiée résout explicitement index.php ; ouvrir seulement la permission secondaire calendar_feed aux visiteurs si nécessaire, sans changer l'accès principal.
+- MiroTalk optionnel dans Booking Settings, modes présentiel / choix / visio par service, URL de salle aléatoire stable en cas de report. Aucun serveur MiroTalk contacté dans les tests ; l'annulation ne révoque pas automatiquement cette URL.
+- Liens de gestion dans les emails selon les permissions existantes (services privés sans lien public client), menus centrés, améliorations mobiles et de confirmation, suppression des mentions visuelles Powered by (licence conservée).
+- Google Calendar natif visible, exclusivité Baïkal/Google pour un prestataire ; OAuth réel non testé. Les tests utilisent des comptes fictifs, Baïkal et Mailpit jetables. SSO, SMTP, Google et MiroTalk de l'installation réelle restent à vérifier.
 
 ## Nouveauté ~ynh12 : confidentialité et vérification des heures
 
@@ -49,21 +58,21 @@ Exporter le rapport JSON, page par page, après les éventuelles vérifications.
 
 ## Contrôles effectués
 
-- [CI générale](https://github.com/pandor789/easyappointments/actions/runs/53133417101) : PHP 8.2/8.3/8.4 et compilation frontend.
-- [Baïkal](https://github.com/pandor789/easyappointments/actions/runs/53133417047) : quatre combinaisons 0.10.1/0.13.1, Basic/Digest, PHP 8.5 ; parcours HTTP/Chrome : supervision globale et mobile, courriels Mailpit, vérification groupée de 24 lignes éligibles, source historique exclue, détection de doublon/projection et coïncidence, export expurgé, intégrité DB/DAV, reprise après coupure, superposition des trois couches sous Chromium, accès HTTP privé ICS (GET/HEAD, anonymisation, régénération, révocation), titres personnalisables et annulation distante opt-in confirmée après délai, emails réels sur Mailpit, protection des annulations groupées.
-- [ICS](https://github.com/pandor789/easyappointments/actions/runs/53133417030) : PHP 8.2/8.5, données fictives ; fuseaux hiver/été, UID stable, classification des miroirs vérifiés, noms et formats de titre.
-- [Compilation de l'archive et upgrade/restore jetable](https://github.com/pandor789/easyappointments/actions/runs/53133607910) : archive du ~ynh11 épinglée, base MariaDB 10.11 isolée, upgrade et restauration SQL vers une seconde base, 24 correspondances historiques préservées à l'identique.
+- [CI générale](https://github.com/pandor789/easyappointments/actions/runs/53149140529) : PHP 8.2/8.3/8.4 et compilation frontend.
+- [Baïkal](https://github.com/pandor789/easyappointments/actions/runs/53149140587) : quatre combinaisons 0.10.1/0.13.1, Basic/Digest, PHP 8.5 ; parcours HTTP/Chrome : supervision globale et mobile, courriels Mailpit, vérification groupée de 24 lignes éligibles, source historique exclue, détection de doublon/projection et coïncidence, export expurgé, intégrité DB/DAV, reprise après coupure, superposition des trois couches sous Chromium, accès HTTP privé ICS (GET/HEAD, anonymisation, régénération, révocation), titres personnalisables et annulation distante opt-in confirmée après délai, emails réels sur Mailpit, protection des annulations groupées.
+- [ICS](https://github.com/pandor789/easyappointments/actions/runs/53149140530) : PHP 8.2/8.5, données fictives ; fuseaux hiver/été, UID stable, classification des miroirs vérifiés, noms et formats de titre.
+- [Compilation de l'archive et upgrade/restore jetable](https://github.com/pandor789/easyappointments/actions/runs/53149350626) : archive du ~ynh12 épinglée, base MariaDB 10.11 isolée, upgrade et restauration SQL vers une seconde base, 24 correspondances historiques préservées à l'identique.
 - Ce dépôt vérifie l'identité, les helpers, la configuration, les scripts backup/restore/upgrade et le téléchargement et SHA-256 de l'archive. Les helpers YunoHost sont simulés pour ces tests, pas un package_check LXC complet.
 - Un test réel Outlook publié et la validation YunoHost sur votre LAB restent indispensables. Aucune opération sur le serveur réel n'a été exécutée.
 
-## Upgrade du LAB existant (1.6.1~ynh11)
+## Upgrade du LAB existant (1.6.1~ynh12)
 
 Vérifier l'ID et le domaine de test ; respecter le succès de la sauvegarde. Ne jamais substituer l'ID de production.
 
 ```bash
 sudo yunohost app info easyappointments-lab
 sudo yunohost backup create --apps easyappointments-lab && \
-sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-privacy-lab-v9
+sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-booking-lab-v10
 sudo yunohost app info easyappointments-lab
 ```
 
@@ -98,7 +107,7 @@ Le worker CalDAV est distinct, et le worker notifications nécessite aussi un se
 ## Installation initiale (LAB seulement)
 
 ```bash
-sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-privacy-lab-v9 \
+sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-booking-lab-v10 \
   -a "domain=rdv-test.owavi.com&init_main_permission=admins&language=french"
 ```
 
