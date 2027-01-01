@@ -32,9 +32,11 @@ jobs:
               names = set(archive.namelist())
               required = {"index.php", "vendor/autoload.php", "application/migrations/073_outlook_sources_and_export_scope.php", "application/controllers/Outlook_settings.php", "application/libraries/Outlook_calendar_store.php", "assets/js/http/caldav_http_client.min.js", "application/libraries/Caldav_held_review.php", "application/libraries/Calendar_supervision.php", "assets/js/http/booking_http_client.min.js", "assets/js/http/caldav_settings_http_client.min.js", "assets/js/pages/caldav_settings.min.js"}
               required |= {"application/libraries/Calendar_layers.php", "application/libraries/Calendar_subscription.php", "application/controllers/Calendar_feed.php", "assets/js/utils/calendar_default_view.min.js", "application/views/pages/calendar.php"}
-              required |= {"application/libraries/Calendar_identity.php", "application/libraries/Caldav_journal.php", "application/controllers/Caldav_settings.php", "application/views/pages/outlook_settings.php"}
+              required |= {"application/libraries/Calendar_privacy.php", "application/libraries/Calendar_identity.php", "application/libraries/Caldav_journal.php", "application/controllers/Caldav_settings.php", "application/views/pages/outlook_settings.php"}
               assert required <= names, required - names
               assert b"remote_cancel_confirmed" in archive.read("application/libraries/Caldav_journal.php")
+              assert b"Calendar_privacy::maskRows" in archive.read("application/controllers/Calendar.php")
+              assert b"Calendar_privacy::mask" in archive.read("application/models/Unavailabilities_model.php")
               assert b"calendar-identity-save" in archive.read("application/views/pages/caldav_settings.php")
               assert b"remote-cancel-enabled" in archive.read("application/views/pages/caldav_settings.php")
               assert b"outlook-calendar-name" in archive.read("application/views/pages/outlook_settings.php")

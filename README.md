@@ -1,6 +1,10 @@
-# Easy!Appointments LAB — OWAVI identités des calendriers et annulations vérifiées 1.6.1~ynh11
+# Easy!Appointments LAB — OWAVI confidentialité des calendriers et fuseaux horaires 1.6.1~ynh12
 
-Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `3d8d703b1c6b4afb35b92ad560c5909fba21a78d` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/3d8d703b1c6b4afb35b92ad560c5909fba21a78d). Les branches `baikal-central-v2`, `baikal-ics-lab-v3` et `baikal-audit-lab-v4`, `baikal-audit-batch-lab-v5`, `baikal-supervision-lab-v6`, `baikal-layers-lab-v7`, ainsi que le paquet de production, restent inchangés.
+Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `e17c0cf5d9ccfe64630de8629ceedad0fee71755` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/e17c0cf5d9ccfe64630de8629ceedad0fee71755). Les branches `baikal-central-v2`, `baikal-ics-lab-v3` et `baikal-audit-lab-v4`, `baikal-audit-batch-lab-v5`, `baikal-supervision-lab-v6`, `baikal-layers-lab-v7`, ainsi que le paquet de production, restent inchangés.
+
+## Nouveauté ~ynh12 : confidentialité et vérification des heures
+
+Les événements externes sont des créneaux occupés en lecture seule. Baïkal ne conserve plus le titre, la description ni le lieu des nouvelles projections. Les anciennes projections sont expurgées côté serveur dans la vue agenda, la vue tableau, la recherche, les listes et l'encodage API ; les projections vérifiées sont assainies lors d'une synchronisation normale. Aucune régularisation massive des correspondances historiques. Les rendez-vous d'Easy!Appointments et ses notes internes restent lisibles. Outlook garde uniquement les intervalles UTC, reconvertis dans le fuseau du prestataire. L'agenda affiche ce fuseau et les heures de dernière synchronisation dans un format cohérent. Les dates UTC, TZID Europe/Paris, Romance Standard Time (Outlook) et heures flottantes ont été testées en hiver et en été. Ne pas appliquer un décalage d'une heure arbitraire : vérifier le fuseau du prestataire et de la publication Outlook réelle. La cause du décalage utilisateur reste à vérifier sur le LAB.
 
 ## Nouveauté ~ynh11 : noms des sources et annulations vérifiées depuis Baïkal
 
@@ -12,7 +16,7 @@ Un rendez-vous annulé confirmé est retiré de la base des rendez-vous actifs, 
 
 ## Nouveauté ~ynh10 : trois couches de calendrier et abonnement ICS privé
 
-Dans la vue agenda standard, les cases Easy!Appointments, Baïkal et Outlook peuvent être activées indépendamment. Les rendez-vous locaux et restrictions restent distincts des projections Baïkal, et un miroir vérifié par le journal est affiché une seule fois si les deux sources sont activées. Les liens non vérifiés ont une couche séparée. Outlook affiche uniquement les plages occupées de son instantané récent, sans titre ni détails personnels. Les états de fraîcheur et de couverture sont affichés ; un instantané périmé ne signifie pas que les créneaux sont libres. Ce filtre n'affecte ni la disponibilité publique ni la synchronisation. Baïkal est lu depuis le dernier état local synchronisé, sans requête DAV supplémentaire. La vue tableau n'est pas modifiée. Pour une superposition complète, utiliser le filtre du prestataire ou « Tous » ; le filtre par service conserve la règle historique de la vue pour les restrictions propres au prestataire.
+Dans la vue agenda standard, les cases Easy!Appointments, Baïkal et Outlook peuvent être activées indépendamment. Les rendez-vous locaux et restrictions restent distincts des projections Baïkal, et un miroir vérifié par le journal est affiché une seule fois si les deux sources sont activées. Les liens non vérifiés ont une couche séparée. Outlook affiche uniquement les plages occupées de son instantané récent, sans titre ni détails personnels. Les états de fraîcheur et de couverture sont affichés ; un instantané périmé ne signifie pas que les créneaux sont libres. Ce filtre n'affecte ni la disponibilité publique ni la synchronisation. Baïkal est lu depuis le dernier état local synchronisé, sans requête DAV supplémentaire. La vue tableau masque les détails des projections externes et les rend non modifiables ; la superposition Outlook reste disponible dans la vue agenda standard. Pour une superposition complète, utiliser le filtre du prestataire ou « Tous » ; le filtre par service conserve la règle historique de la vue pour les restrictions propres au prestataire.
 
 Dans **Paramètres → Intégrations → Baïkal / CalDAV → Abonnement ICS Easy!Appointments**, choisir le prestataire et créer le lien. Ce flux en lecture seule contient seulement les rendez-vous de ce prestataire (titre générique, horaires, UID stable ; 90 jours passés et 365 jours futurs). Il ne publie ni les plages privées, ni les copies de Baïkal/Outlook, ni les noms, notes, liens ou adresses des clients. Le secret apparaît uniquement à sa création ; il peut être régénéré ou révoqué. Ne pas communiquer ce lien. Il peut être ajouté à Thunderbird via un agenda sur le réseau. Les rendez-vous déjà synchronisés avec Baïkal pourraient être affichés deux fois si les deux abonnements indépendants sont affichés dans Thunderbird.
 
@@ -45,21 +49,21 @@ Exporter le rapport JSON, page par page, après les éventuelles vérifications.
 
 ## Contrôles effectués
 
-- [CI générale](https://github.com/pandor789/easyappointments/actions/runs/53129437491) : PHP 8.2/8.3/8.4 et compilation frontend.
-- [Baïkal](https://github.com/pandor789/easyappointments/actions/runs/53129437474) : quatre combinaisons 0.10.1/0.13.1, Basic/Digest, PHP 8.5 ; parcours HTTP/Chrome : supervision globale et mobile, courriels Mailpit, vérification groupée de 24 lignes éligibles, source historique exclue, détection de doublon/projection et coïncidence, export expurgé, intégrité DB/DAV, reprise après coupure, superposition des trois couches sous Chromium, accès HTTP privé ICS (GET/HEAD, anonymisation, régénération, révocation), titres personnalisables et annulation distante opt-in confirmée après délai, emails réels sur Mailpit, protection des annulations groupées.
-- [ICS](https://github.com/pandor789/easyappointments/actions/runs/53129437470) : PHP 8.2/8.5, données fictives ; fuseaux hiver/été, UID stable, classification des miroirs vérifiés, noms et formats de titre.
-- [Compilation de l'archive et upgrade/restore jetable](https://github.com/pandor789/easyappointments/actions/runs/53129474285) : archive du ~ynh10 épinglée, base MariaDB 10.11 isolée, upgrade et restauration SQL vers une seconde base, 24 correspondances historiques préservées à l'identique.
+- [CI générale](https://github.com/pandor789/easyappointments/actions/runs/53133417101) : PHP 8.2/8.3/8.4 et compilation frontend.
+- [Baïkal](https://github.com/pandor789/easyappointments/actions/runs/53133417047) : quatre combinaisons 0.10.1/0.13.1, Basic/Digest, PHP 8.5 ; parcours HTTP/Chrome : supervision globale et mobile, courriels Mailpit, vérification groupée de 24 lignes éligibles, source historique exclue, détection de doublon/projection et coïncidence, export expurgé, intégrité DB/DAV, reprise après coupure, superposition des trois couches sous Chromium, accès HTTP privé ICS (GET/HEAD, anonymisation, régénération, révocation), titres personnalisables et annulation distante opt-in confirmée après délai, emails réels sur Mailpit, protection des annulations groupées.
+- [ICS](https://github.com/pandor789/easyappointments/actions/runs/53133417030) : PHP 8.2/8.5, données fictives ; fuseaux hiver/été, UID stable, classification des miroirs vérifiés, noms et formats de titre.
+- [Compilation de l'archive et upgrade/restore jetable](https://github.com/pandor789/easyappointments/actions/runs/53133607910) : archive du ~ynh11 épinglée, base MariaDB 10.11 isolée, upgrade et restauration SQL vers une seconde base, 24 correspondances historiques préservées à l'identique.
 - Ce dépôt vérifie l'identité, les helpers, la configuration, les scripts backup/restore/upgrade et le téléchargement et SHA-256 de l'archive. Les helpers YunoHost sont simulés pour ces tests, pas un package_check LXC complet.
 - Un test réel Outlook publié et la validation YunoHost sur votre LAB restent indispensables. Aucune opération sur le serveur réel n'a été exécutée.
 
-## Upgrade du LAB existant (1.6.1~ynh10)
+## Upgrade du LAB existant (1.6.1~ynh11)
 
 Vérifier l'ID et le domaine de test ; respecter le succès de la sauvegarde. Ne jamais substituer l'ID de production.
 
 ```bash
 sudo yunohost app info easyappointments-lab
 sudo yunohost backup create --apps easyappointments-lab && \
-sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-identities-lab-v8
+sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-privacy-lab-v9
 sudo yunohost app info easyappointments-lab
 ```
 
@@ -94,7 +98,7 @@ Le worker CalDAV est distinct, et le worker notifications nécessite aussi un se
 ## Installation initiale (LAB seulement)
 
 ```bash
-sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-identities-lab-v8 \
+sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/baikal-privacy-lab-v9 \
   -a "domain=rdv-test.owavi.com&init_main_permission=admins&language=french"
 ```
 
