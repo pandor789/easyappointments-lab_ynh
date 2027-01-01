@@ -1,12 +1,14 @@
-# Gestionnaire de RDV · Easy!Appointments LAB 1.6.1~ynh18
+# Gestionnaire de RDV · Easy!Appointments LAB 1.6.1~ynh19
 
-Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `47511e0830f63f8c9ed0819e392b1a96f4c3c8e4` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/47511e0830f63f8c9ed0819e392b1a96f4c3c8e4). Les branches `baikal-central-v2`, `baikal-ics-lab-v3` et `baikal-audit-lab-v4`, `baikal-audit-batch-lab-v5`, `baikal-supervision-lab-v6`, `baikal-layers-lab-v7`, ainsi que le paquet de production, restent inchangés.
+Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `409d8e77dede89d32da22c410516be15cc86bd14` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/409d8e77dede89d32da22c410516be15cc86bd14). Les branches `baikal-central-v2`, `baikal-ics-lab-v3` et `baikal-audit-lab-v4`, `baikal-audit-batch-lab-v5`, `baikal-supervision-lab-v6`, `baikal-layers-lab-v7`, ainsi que le paquet de production, restent inchangés.
 
-## Version ~ynh18
+## Version ~ynh19
 
 [Accéder à l’aperçu détaillé](#vider-un-agenda) · [Mettre à jour le LAB](#mise-à-jour-du-lab)
 
-Chaque rendez-vous indique désormais la décision prévue. Une adresse absente ou invalide laisse les autres annulations possibles. L’administrateur peut confirmer une exception pour ces seuls destinataires. Un lien Baïkal suspendu est réparable sous conditions, indépendamment de toute suppression.
+L’administrateur peut annuler les rendez-vous protégés dans le LAB sans faire confiance à un ancien lien. Il peut aussi vider les réservations du prestataire en retirant uniquement les copies Baïkal vérifiées.
+
+Chaque rendez-vous indique la décision prévue. Une adresse absente ou invalide laisse les autres annulations possibles. L’administrateur peut confirmer une exception pour ces seuls destinataires. Un lien Baïkal suspendu est réparable sous conditions, indépendamment de toute suppression.
 
 ### Messagerie et notifications
 
@@ -40,6 +42,18 @@ Les onglets **Tous**, **À venir** et **Historique** permettent de parcourir les
 
 **Vider l’agenda** ouvre un aperçu sans supprimer de données. Le bouton est réservé aux administrateurs autorisés. Une confirmation engage toutes les pages du prestataire, y compris les rendez-vous masqués. Les filtres de la liste et du dialogue ne modifient jamais la sélection.
 
+Choisissez la portée dans **Rendez-vous à supprimer** avant de vérifier le détail.
+
+| Choix | Réservations du LAB | Calendriers externes |
+| --- | --- | --- |
+| Rendez-vous non protégés | Les dossiers protégés restent dans la liste | Retrait des copies Baïkal vérifiées uniquement |
+| Protégés uniquement | Seulement les réservations protégées de ce prestataire | Aucune suppression externe |
+| Tous les rendez-vous | Toutes les réservations du prestataire, y compris les protégées | Retrait des copies Baïkal vérifiées uniquement |
+
+Pour les deux derniers modes, la case de confirmation supplémentaire est obligatoire. Une adresse manquante ou invalide exige aussi la dérogation si le rendez-vous est à venir. Recopiez la formule affichée après chaque changement. Changer de mode, de filtre ou de sélection invalide la saisie.
+
+Si le motif est **Origine ou version non vérifiée**, utilisez **Protégés uniquement** pour annuler localement ces réservations. Contrôlez que le nombre de copies à retirer est nul. Le lien cesse de produire des demandes d’écriture. Si une copie subsiste dans un agenda externe, elle pourra revenir comme indisponibilité, sans recréer la réservation. Une suppression locale ne libère donc pas nécessairement le créneau.
+
 1. Contrôlez le prestataire, le fuseau, le nombre de suppressions, de notifications et de copies Baïkal à retirer. Chaque ligne affiche le numéro, la date, le client et l’action prévue. Les indisponibilités et les événements externes sont exclus.
 2. En mode normal, les rendez-vous déjà commencés sont supprimés sans message. Les annulations futures destinées à une adresse valide sont mises en file. Si les notifications client sont désactivées et qu’une adresse valide doit être prévenue, le traitement reste bloqué. Les adresses absentes ou invalides restent à corriger dans **Clients**.
 3. Pour inclure les rendez-vous futurs sans adresse utilisable, cochez l’option dédiée. L’aperçu est recalculé. La formule change, par exemple de `VIDER 2` à `VIDER 2 SANS EMAIL` pour le prestataire 2. La dérogation ne coupe aucun envoi valide. Elle exclut tout envoi pour les seuls rendez-vous concernés et laisse une trace dans le journal. Ce choix est réinitialisé à la fermeture.
@@ -63,7 +77,7 @@ Le fichier inclut toutes les fiches clients et les rendez-vous EA passés et fut
 
 ## Historique des versions
 
-Les changements indiqués ci-dessous décrivent les versions antérieures. Les consignes pour ~ynh18 figurent [en haut de cette page](#version-ynh18).
+Les changements indiqués ci-dessous décrivent les versions antérieures. Les consignes pour ~ynh19 figurent [en haut de cette page](#version-ynh19).
 
 ### ~ynh13 · Cycle des rendez-vous, réservation et maintenance
 
@@ -121,20 +135,22 @@ Exporter le rapport JSON, page par page, après les éventuelles vérifications.
 
 ## Contrôles effectués
 
+Les tests HTTP et Baïkal vérifient le refus des changements de portée, la conservation de la copie incertaine avec son ETag, sa réimportation comme indisponibilité, la neutralisation d’une ancienne suppression en attente et l’annulation par courriel. Un autre scénario vide la liste des réservations et retire la seule copie vérifiée.
+
 Un lot de quatre cas fictifs vérifie deux exceptions, une seule notification client et un dossier protégé conservé. Le contrôle Chrome vérifie aussi la remise à zéro du consentement sur mobile. Les scénarios de régularisation vérifient le refus des liens ambigus ou historiques et des versions distantes différentes, puis le rétablissement local sans écriture distante.
 
 Le test du centre de messagerie couvre l’accès administrateur, la confirmation, la limite d’un essai par minute et le destinataire imposé. Le journal distingue les remises confirmées des tentatives incertaines. Le parcours Chromium vérifie la connexion avec retour sur la liste, le rechargement, les liens de gestion des données, la page des crédits, le masquage de la confirmation bloquée et la liste de 320 à 1 440 px, l’accès aux détails et au formulaire, la recherche, la pagination et le retour à l’agenda. Sur 105 rendez-vous fictifs traités en deux lots, Mailpit reçoit un e-mail par client pour les deux réservations futures et aucun pour les 103 rendez-vous passés. La vérification inclut un changement au-delà de la première centaine, une répétition de la commande et la conservation d’un rendez-vous du même client chez un second prestataire. Le test du portail couvre aussi les anciennes URL, la gestion d’un rendez-vous et les téléchargements ICS.
 
-- [CI générale](https://github.com/pandor789/easyappointments/actions/runs/53191584479) : PHP 8.2/8.3/8.4 et compilation frontend.
-- [Baïkal](https://github.com/pandor789/easyappointments/actions/runs/53191584459) : quatre combinaisons 0.10.1/0.13.1, Basic/Digest, PHP 8.5 ; parcours HTTP/Chrome : supervision globale et mobile, courriels Mailpit, vérification groupée de 24 lignes éligibles, source historique exclue, détection de doublon/projection et coïncidence, export expurgé, intégrité DB/DAV, reprise après coupure, superposition des trois couches sous Chromium, accès HTTP privé ICS (GET/HEAD, anonymisation, régénération, révocation), titres personnalisables et annulation distante opt-in confirmée après délai, emails réels sur Mailpit, protection des annulations groupées.
-- [ICS](https://github.com/pandor789/easyappointments/actions/runs/53191584410) : PHP 8.2/8.5, données fictives ; fuseaux hiver/été, UID stable, classification des miroirs vérifiés, noms et formats de titre.
-- [Compilation de l'archive et upgrade/restore jetable](https://github.com/pandor789/easyappointments/actions/runs/53191766727) vérifie l’archive du ~ynh17 épinglée, base MariaDB 10.11 isolée, upgrade et restauration SQL vers une seconde base, 24 correspondances historiques préservées à l'identique.
+- [CI générale](https://github.com/pandor789/easyappointments/actions/runs/53193248449) : PHP 8.2/8.3/8.4 et compilation frontend.
+- [Baïkal](https://github.com/pandor789/easyappointments/actions/runs/53193248768) : quatre combinaisons 0.10.1/0.13.1, Basic/Digest, PHP 8.5 ; parcours HTTP/Chrome : supervision globale et mobile, courriels Mailpit, vérification groupée de 24 lignes éligibles, source historique exclue, détection de doublon/projection et coïncidence, export expurgé, intégrité DB/DAV, reprise après coupure, superposition des trois couches sous Chromium, accès HTTP privé ICS (GET/HEAD, anonymisation, régénération, révocation), titres personnalisables et annulation distante opt-in confirmée après délai, emails réels sur Mailpit, protection des annulations groupées.
+- [ICS](https://github.com/pandor789/easyappointments/actions/runs/53193248473) : PHP 8.2/8.5, données fictives ; fuseaux hiver/été, UID stable, classification des miroirs vérifiés, noms et formats de titre.
+- [Compilation de l'archive et upgrade/restore jetable](https://github.com/pandor789/easyappointments/actions/runs/53193419985) vérifie l’archive du ~ynh18 épinglée, base MariaDB 10.11 isolée, upgrade et restauration SQL vers une seconde base, 24 correspondances historiques préservées à l'identique.
 - Ce dépôt vérifie l'identité, les helpers, la configuration, les scripts backup/restore/upgrade et le téléchargement et SHA-256 de l'archive. Les helpers YunoHost sont simulés pour ces tests. Un déploiement complet dans un conteneur YunoHost reste à vérifier.
 - Un test réel Outlook publié et la validation YunoHost sur votre LAB restent indispensables. Aucune opération sur le serveur réel n'a été exécutée.
 
 ## Mise à jour du LAB
 
-Mise à niveau à partir de la version 1.6.1~ynh17. Si le LAB est encore en ~ynh16, sauvegardez-le et validez d’abord la [version intermédiaire ~ynh17](https://github.com/pandor789/easyappointments-lab_ynh/tree/rdv-mail-lab-v14).
+Mise à niveau testée depuis 1.6.1~ynh18.
 
 Vérifier l’identifiant et le domaine de test. Continuer uniquement si la sauvegarde réussit. Ne jamais substituer l'ID de production.
 
@@ -142,11 +158,11 @@ Vérifier l’identifiant et le domaine de test. Continuer uniquement si la sauv
 sudo yunohost app info easyappointments-lab
 ```
 
-Continuer uniquement si le domaine est `rdv-test.owavi.com` et que la version est bien `1.6.1~ynh17`.
+Continuer uniquement si le domaine est `rdv-test.owavi.com` et que la version est bien `1.6.1~ynh18`.
 
 ```bash
 sudo yunohost backup create --apps easyappointments-lab && \
-sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/rdv-review-lab-v15
+sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/rdv-local-lab-v16
 sudo yunohost app info easyappointments-lab
 ```
 
@@ -154,12 +170,20 @@ Avant de remplacer les fichiers puis avant la migration, le script vérifie l’
 
 ## Vérifications après mise à jour
 
-1. Vérifier la version `1.6.1~ynh18` et le domaine `rdv-test.owavi.com`. Ouvrir `/index.php/booking`. Les liens historiques doivent afficher la même interface. Pour une vérification non destructive, consulter uniquement des créneaux et l’aperçu d’annulation. Les actions métier peuvent écrire immédiatement même avec les tâches planifiées arrêtées.
+1. Vérifier la version `1.6.1~ynh19` et le domaine `rdv-test.owavi.com`. Ouvrir `/index.php/booking`. Les liens historiques doivent afficher la même interface. Pour une vérification non destructive, consulter uniquement des créneaux et l’aperçu d’annulation. Les actions métier peuvent écrire immédiatement même avec les tâches planifiées arrêtées.
 2. Dans **Calendrier → Liste des rendez-vous**, choisir un prestataire, ouvrir un détail et parcourir les filtres. En tant qu’administrateur, essayer **Vider l’agenda** et quitter l’aperçu avec **Revenir à la liste**, sans saisir la formule. Vérifier les compteurs avant tout autre essai. Revenir à la grille, passer de la vue 24 heures à la vue détaillée et revenir. Vérifier le fuseau du prestataire et le positionnement des rendez-vous. La désactivation d’une couche ne libère aucun créneau.
 3. Dans **Clients**, exporter puis prévisualiser le même fichier. À données inchangées, le nombre de fiches et de rendez-vous à récupérer doit être nul. Ce contrôle ne nécessite aucune suppression ni validation de restauration.
 4. Avant toute réservation de test, vérifier que les prestataires du LAB ne sont reliés qu’à des calendriers dédiés aux essais. Vérifier aussi les courriels en attente, les adresses de test et la configuration SMTP conservée. L’activation d’une tâche traite aussi son historique en attente. Laisser les tâches arrêtées en cas de doute.
 5. Avec des données fictives, créer une indisponibilité locale. Vérifier qu’elle bloque le portail et n’apparaît pas dans Baïkal. Contrôler un événement Outlook en hiver puis en été en comparant la même heure locale et le même fuseau. Seules les plages occupées doivent apparaître. Après 20 minutes sans actualisation d’un abonnement, les réservations concernées peuvent être bloquées.
 6. Sur les comptes de test, réserver, vérifier le lien ICS et le miroir Baïkal, déplacer le rendez-vous dans Thunderbird sur le calendrier Baïkal, puis synchroniser. Vérifier qu’un seul rendez-vous subsiste avec le nouvel horaire et qu’un seul message de mise à jour arrive par destinataire. Pour l’annulation depuis Thunderbird, utiliser exclusivement un rendez-vous fictif et la politique d’annulation distante explicitement activée. Sans celle-ci, la disparition du miroir appelle une revue manuelle. Le flux ICS Easy!Appointments reste en lecture seule.
+
+## Passage en service
+
+1. Vérifiez le relais et le destinataire masqué dans [Messagerie et notifications](https://rdv-test.owavi.com/index.php/mail_center). Activez les notifications client. Validez un seul essai vers le compte administrateur et vérifiez sa réception. Aucun message en attente ne part pendant cet essai.
+2. Contrôlez les files et les anciennes opérations de chaque prestataire. Le minuteur de synchronisation traite tous les prestataires Baïkal et Google activés. Une ancienne demande peut démarrer dès la reprise. Ne lancez pas la synchronisation manuelle pendant ce contrôle.
+3. Vérifiez les aperçus et les destinataires. Sauvegardez le LAB et, séparément, tout calendrier partagé avant un retrait de copie. Confirmez uniquement les annulations voulues. La restauration du LAB ne restaure ni les agendas distants ni les courriels.
+4. Réactivez Outlook puis la synchronisation et enfin les notifications selon les instructions ci-dessous. Contrôlez chaque résultat avant de poursuivre. Un minuteur actif indique une planification. Vérifiez le dernier passage, les conflits et le journal par rendez-vous dans la console.
+5. Le centre de messagerie distingue l’action administrative locale, une dérogation et une remise au transport. Vérifiez la réception sur une adresse que vous contrôlez. En cas d’incertitude, contrôlez le relais avant toute relance.
 
 ## Tâches planifiées du LAB
 
@@ -194,14 +218,30 @@ Pour suspendre les trois tâches planifiées du LAB, sans effacer de rendez-vous
 
 ```bash
 sudo systemctl disable --now easyappointments-lab-{sync,notifications,outlook}.timer
-sudo systemctl stop easyappointments-lab-{sync,notifications,outlook}.service
+sudo systemctl show easyappointments-lab-{sync,notifications,outlook}.service -p Id -p ActiveState -p Result --no-pager
 sudo rm -f /etc/yunohost/apps/easyappointments-lab/{workers,outlook}-approved
 ```
+
+Laissez les services déjà engagés terminer leur envoi ou leur synchronisation. Les minuteurs désactivés ne lancent plus de nouveau cycle. Les actions manuelles dans le calendrier peuvent toujours écrire à distance.
+
+### Contrôles de fonctionnement
+
+Après chaque démarrage, contrôlez les heures de dernière exécution et le résultat de chaque service du LAB.
+
+```bash
+sudo systemctl list-timers 'easyappointments-lab-*' --all --no-pager
+sudo systemctl show easyappointments-lab-{outlook,sync,notifications}.service --no-pager -p Id -p ActiveState -p Result -p ExecMainStatus -p ExecMainStartTimestamp
+```
+
+- Outlook est consulté toutes les cinq minutes. Contrôlez la date du dernier import et un créneau occupé connu dans le fuseau du prestataire.
+- La synchronisation tourne environ chaque minute. Vérifiez le dernier succès dans [Baïkal](https://rdv-test.owavi.com/index.php/caldav_settings). Contrôlez chaque agenda actif, ses demandes en attente et ses conflits. Les liens conservés dans le journal après suppression locale peuvent toujours apparaître comme suspendus.
+- Le traitement des courriels passe environ toutes les quinze secondes. Il vérifie les annulations deux fois à au moins trente secondes d’intervalle. Filtrez le journal par numéro et vérifiez la ligne Client, distincte de l’action administrative. Les consultations des boîtes et les tests de bout en bout utilisent uniquement des comptes que vous contrôlez.
+- Les services ponctuels peuvent afficher `inactive` entre deux exécutions. Une date récente et un résultat système satisfaisant ne remplacent pas les contrôles métiers ci-dessus.
 
 ## Installation initiale (LAB seulement)
 
 ```bash
-sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/rdv-review-lab-v15 \
+sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/rdv-local-lab-v16 \
   -a "domain=rdv-test.owavi.com&init_main_permission=admins&language=french"
 ```
 
