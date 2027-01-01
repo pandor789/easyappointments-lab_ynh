@@ -1,5 +1,5 @@
 Les tâches conservent leur état antérieur. Les opérations déjà actives peuvent reprendre immédiatement.
 
-Dans **Paramètres → Messagerie et notifications**, vérifiez le profil **YunoHost · Identité de l’application**, l’adresse de réponse et les cases des tâches. Le compte technique utilise STARTTLS sur le port 587 sans mot de passe personnel. Un relais externe déjà enregistré reste prioritaire.
+Sur rdv-test.owavi.com, le profil YunoHost affiche par défaut rdv@owavi.com. L’enveloppe SMTP et le compte technique restent inchangés. Un relais externe déjà enregistré reste prioritaire.
 
-**Tester et activer** envoie un e-mail à l’administrateur et applique vos choix si le relais l’accepte. Vérifiez la réception. Les tâches actives peuvent modifier un agenda Baïkal partagé et envoyer les notifications en attente.
+Ouvrez **Paramètres → Messagerie et notifications**. Vérifiez le nom, l’adresse visible et les réponses dans l’aperçu. **Tester et enregistrer l’expéditeur** envoie un test à votre compte puis enregistre le profil après acceptation, sans modifier les tâches. Pour un contrôle externe, choisissez **Tester la réception sur une autre boîte**. Attendez une minute entre deux tests.

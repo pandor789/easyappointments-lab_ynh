@@ -18,9 +18,9 @@ assert "location = __PATH__/index.php/calendar_feed/read {" in nginx
 assert "access_log off;" in nginx.split("location = __PATH__/index.php/calendar_feed/read {", 1)[1].split("}", 1)[0]
 assert "alias __INSTALL_DIR__/index.php;" in nginx.split("location = __PATH__/index.php/calendar_feed/read {", 1)[1].split("}", 1)[0]
 assert "php8.5" in manifest["resources"]["apt"]["packages"]
-assert manifest["version"] == "1.6.1~ynh25"
-assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-smtp-ddc083f/ea-lab-ddc083f.zip"
-assert manifest["resources"]["sources"]["main"]["sha256"] == "b752d99b9f59b28d410b848722b1fa635042ba96bc522ef24c58a23ee50f13f0"
+assert manifest["version"] == "1.6.1~ynh26"
+assert manifest["resources"]["sources"]["main"]["url"] == "https://github.com/pandor789/easyappointments/releases/download/ynh-lab-1.6.1-sender-ab598b6/ea-lab-ab598b6.zip"
+assert manifest["resources"]["sources"]["main"]["sha256"] == "2d72def66f81c1164c1992c3ba7618a1348f77df7e0ad01be1a81d422f081897"
 config = (root / "conf/config.php").read_text()
 assert "__DB_NAME__" in config and "__DB_USER__" in config and "__DB_PWD__" in config
 smtp=(root / "conf/email.php").read_text()

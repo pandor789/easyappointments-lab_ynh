@@ -1,21 +1,23 @@
-# Gestionnaire de RDV · Easy!Appointments LAB 1.6.1~ynh25
+# Gestionnaire de RDV · Easy!Appointments LAB 1.6.1~ynh26
 
-Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `ddc083fac9c1084d94cf6033ca99e914b024e964` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/ddc083fac9c1084d94cf6033ca99e914b024e964). Les branches `baikal-central-v2`, `baikal-ics-lab-v3` et `baikal-audit-lab-v4`, `baikal-audit-batch-lab-v5`, `baikal-supervision-lab-v6`, `baikal-layers-lab-v7`, ainsi que le paquet de production, restent inchangés.
+Ce paquet de préproduction est dérivé du paquet officiel [YunoHost-Apps/easyappointments_ynh](https://github.com/YunoHost-Apps/easyappointments_ynh) (GPL-3.0). Le code source est épinglé à `ab598b6fe187fc0757ac024adfaab552ccab5db6` du fork [pandor789/easyappointments](https://github.com/pandor789/easyappointments/tree/ab598b6fe187fc0757ac024adfaab552ccab5db6). Les branches `baikal-central-v2`, `baikal-ics-lab-v3` et `baikal-audit-lab-v4`, `baikal-audit-batch-lab-v5`, `baikal-supervision-lab-v6`, `baikal-layers-lab-v7`, ainsi que le paquet de production, restent inchangés.
 
-## Version ~ynh25
+## Version ~ynh26
 
 ### Identité d’envoi de l’application
 
 YunoHost crée l’identité technique du LAB avec la [ressource system_user](https://doc.yunohost.org/dev/packaging/resources/) et gère le secret. L’application se connecte à 127.0.0.1 sur le port 587 avec authentification et STARTTLS obligatoire. Le nom vérifié dans le certificat provient de la valeur Postfix de myhostname. Le paquet consulte la table des expéditeurs YunoHost en lecture seule. Les règles Postfix restent inchangées.
 
-Le nom affiché par défaut est **Gestionnaire de RDV**. Sur rdv-test.owavi.com, les messages partent de **easyappointments-lab@rdv-test.owavi.com**. La réponse est dirigée vers **rdv@owavi.com**, modifiable dans les paramètres. L’identité technique ne crée pas de boîte de réception. Contrôlez séparément la réception et les résultats SPF, DKIM et DMARC sur une boîte externe que vous maîtrisez.
+Sur rdv-test.owavi.com, les profils YunoHost existants afficheront automatiquement **rdv@owavi.com** dans le champ « De ». Le nom et l’adresse de réponse déjà enregistrés sont conservés. Par défaut, le nom est **Gestionnaire de RDV** et les réponses arrivent à **rdv@owavi.com**. La connexion SMTP reste celle de l’application. L’enveloppe conserve **easyappointments-lab@rdv-test.owavi.com**, qui peut apparaître dans les en-têtes détaillés du message. L’alias existant reste rattaché à son propriétaire.
 
-### Mise en service
+### Personnaliser l’expéditeur
 
-1. Vérifiez le domaine et sauvegardez le LAB. La mise à jour conserve les cases des tâches et redémarre uniquement les minuteurs qui fonctionnaient avant la mise à jour. Les tâches actives peuvent reprendre les opérations en attente sur un agenda partagé et les envois réels. Aucun e-mail de test automatique.
-2. Ouvrez [Paramètres → Messagerie et notifications](https://rdv-test.owavi.com/index.php/mail_center). Le profil local utilise désormais l’identité YunoHost. Un relais externe déjà enregistré reste prioritaire tant que vous ne sélectionnez pas **YunoHost · Identité de l’application**.
-3. Vérifiez le nom, l’adresse de réponse et l’adresse masquée du compte administrateur. Pour tester sans changer les réglages, utilisez **Tester l’envoi SMTP**. Pour enregistrer le profil, laissez les tâches et les notifications clients dans l’état désiré et utilisez **Tester et activer**. Chaque test envoie un vrai message à l’administrateur. Contrôlez la réception effective.
-4. Si le test échoue, vérifiez la correspondance de l’adresse avec le compte d’application, le service de soumission local et la validité du certificat. Ne publiez ni le secret ni le contenu de la configuration privée. Les actions manuelles et les envois directs restent possibles quand la file est suspendue.
+1. Vérifiez le domaine et sauvegardez le LAB. La mise à jour conserve les réglages des tâches et redémarre uniquement les minuteurs qui fonctionnaient auparavant. Les tâches actives peuvent reprendre les opérations en attente sur un agenda partagé et les envois réels. Aucun e-mail de test automatique.
+2. Ouvrez [Paramètres → Messagerie et notifications](https://rdv-test.owavi.com/index.php/mail_center), puis **Modifier le relais et l’expéditeur**. Si un relais externe était enregistré, il reste actif avec son expéditeur. Pour utiliser le compte géré, choisissez **YunoHost · Identité de l’application**.
+3. Vérifiez le nom, l’adresse visible, l’adresse de réponse et l’aperçu. Sur ce LAB, le mode YunoHost accepte les adresses du domaine owavi.com ou l’adresse technique exacte. Utilisez uniquement des adresses que vous êtes autorisé à employer. Sur les autres installations, la personnalisation reste limitée au domaine de l’application. Aucune boîte ni aucun alias ne sont créés. Une adresse de réponse vide reprend l’adresse visible lors de l’enregistrement.
+4. Cochez l’envoi à l’administrateur puis choisissez **Tester et enregistrer l’expéditeur**. Cette action conserve les tâches et le réglage des notifications clients. **Tester et activer les tâches choisies** applique également les cases cochées. Le profil est enregistré uniquement si le relais accepte le test. En cas de refus, les réglages enregistrés restent inchangés.
+5. Pour vérifier le profil actif sans le modifier, utilisez **Tester l’envoi SMTP** ou **Tester la réception sur une autre boîte**. L’envoi externe utilise un texte fixe sans information de rendez-vous. Choisissez une adresse que vous contrôlez. La limite est d’un essai par minute et par administrateur, tous tests confondus.
+6. Contrôlez le champ « De », la destination proposée en cliquant sur Répondre, la boîte de réception et les indésirables. Vérifiez les résultats SPF, DKIM et DMARC du serveur destinataire. Une acceptation locale ne garantit pas la réception externe. Pour revenir au comportement initial, sélectionnez **Revenir à l’adresse technique**, puis testez et enregistrez l’expéditeur.
 
 | Tâche | Intervalle après la fin du cycle |
 |---|---|
@@ -84,7 +86,7 @@ Le titre, la date ou le préfixe seuls n’autorisent aucun effacement. L’appl
 
 Depuis **Paramètres → Messagerie et notifications**, un administrateur autorisé à modifier les paramètres peut consulter le transport configuré, le dernier passage du traitement des courriels, les traitements en attente et les tentatives individuelles. [Ouvrir le centre du LAB](https://rdv-test.owavi.com/index.php/mail_center).
 
-La mise à niveau suspend les minuteurs et attend la fin des traitements en cours avant de remplacer les fichiers. Seuls les minuteurs auparavant actifs redémarrent. Le profil actif et les autorisations sont conservés dans la base. La commande de test simple envoie uniquement un e-mail à l’administrateur. La commande **Tester et activer** applique aussi les choix cochés en cas de réussite.
+La mise à niveau suspend les minuteurs et attend la fin des traitements en cours avant de remplacer les fichiers. Seuls les minuteurs auparavant actifs redémarrent. Le profil actif et les autorisations sont conservés dans la base. La commande de test simple envoie uniquement un e-mail à l’administrateur. La commande **Tester et activer les tâches choisies** applique aussi les choix cochés en cas de réussite.
 
 4. Filtrez le journal par numéro de rendez-vous. Les tentatives sont distinguées par rôle et par numéro du compte interne. Les clients sont identifiés par la réservation uniquement. Le journal ne stocke ni adresse ni contenu. Il couvre les nouvelles tentatives, affiche au plus 100 lignes sur 30 jours et est purgé par la tâche de notification. Une tâche arrêtée suspend la purge.
 5. Le statut « Transmis » signale la remise au transport. Il ne prouve pas l’arrivée en boîte. Si le service s’interrompt ou si la remise est incertaine, vérifiez d’abord les destinataires, le relais et le journal. Aucune relance automatique d’une remise incertaine. Les compteurs de la file portent sur les rendez-vous, le journal détaille les destinataires.
@@ -144,7 +146,7 @@ Le fichier inclut toutes les fiches clients et les rendez-vous EA passés et fut
 
 ## Historique des versions
 
-Les changements indiqués ci-dessous décrivent les versions antérieures. Les consignes pour ~ynh25 figurent [en haut de cette page](#version-ynh25).
+Les changements indiqués ci-dessous décrivent les versions antérieures. Les consignes pour ~ynh26 figurent [en haut de cette page](#version-ynh26).
 
 ### ~ynh13 · Cycle des rendez-vous, réservation et maintenance
 
@@ -163,7 +165,7 @@ Les événements externes sont des créneaux occupés en lecture seule. Baïkal 
 
 Dans **Paramètres → Intégrations → Baïkal / CalDAV → Identité des calendriers et libellé des rendez-vous**, choisir un prestataire, nommer Easy!Appointments et le calendrier Baïkal, puis choisir un format de titre parmi service, service + client, client + service ou titre générique. Dans Outlook / ICS, renommer l'abonnement connecté. Les noms sont des préférences locales, associées au prestataire et à la source ou génération courante. L'agenda affiche le nom et la provenance ; le titre des prochains miroirs Baïkal suit le format choisi. Les éléments existants ne sont pas réécrits en masse. Les nouveaux miroirs n'incluent ni participant, ni organisateur, ni alarme de calendrier, afin que le module de notifications EA reste responsable du courriel. Les anciennes copies ne sont modifiées que lors d'une opération normale. Le lien ICS EA reste en lecture seule et anonymisé ; son nom d'agenda suit le nom personnalisé. Aucun serveur CalDAV Easy!Appointments n'est introduit.
 
-La gestion des annulations a évolué. Voir les [consignes actuelles](#version-ynh25).
+La gestion des annulations a évolué. Voir les [consignes actuelles](#version-ynh26).
 
 ### ~ynh10 : trois couches de calendrier et abonnement ICS privé
 
@@ -214,16 +216,16 @@ Un lot de quatre cas fictifs vérifie deux exceptions, une seule notification cl
 
 Le test du centre de messagerie couvre l’accès administrateur, la confirmation, la limite d’un essai par minute et le destinataire imposé. Le journal distingue les remises confirmées des tentatives incertaines. Le parcours Chromium vérifie la connexion avec retour sur la liste, le rechargement, les liens de gestion des données, la page des crédits, le masquage de la confirmation bloquée et la liste de 320 à 1 440 px, l’accès aux détails et au formulaire, la recherche, la pagination et le retour à l’agenda. Sur 105 rendez-vous fictifs traités en deux lots, Mailpit reçoit un e-mail par client pour les deux réservations futures et aucun pour les 103 rendez-vous passés. La vérification inclut un changement au-delà de la première centaine, une répétition de la commande et la conservation d’un rendez-vous du même client chez un second prestataire. Le test du portail couvre aussi les anciennes URL, la gestion d’un rendez-vous et les téléchargements ICS.
 
-- [CI générale](https://github.com/pandor789/easyappointments/actions/runs/53209953991) : PHP 8.2/8.3/8.4 et compilation frontend.
-- [Baïkal](https://github.com/pandor789/easyappointments/actions/runs/53209953899) : quatre combinaisons 0.10.1/0.13.1, Basic/Digest, PHP 8.5 ; parcours HTTP/Chrome : supervision globale et mobile, courriels Mailpit, vérification groupée de 24 lignes éligibles, source historique exclue, détection de doublon/projection et coïncidence, export expurgé, intégrité DB/DAV, reprise après coupure, superposition des trois couches sous Chromium, accès HTTP privé ICS (GET/HEAD, anonymisation, régénération, révocation), titres personnalisables et annulation distante opt-in confirmée après délai, emails réels sur Mailpit, protection des annulations groupées.
-- [ICS](https://github.com/pandor789/easyappointments/actions/runs/53209953996) : PHP 8.2/8.5, données fictives ; fuseaux hiver/été, UID stable, classification des miroirs vérifiés, noms et formats de titre.
-- [Compilation de l'archive et upgrade/restore jetable](https://github.com/pandor789/easyappointments/actions/runs/53210039358) vérifie l’archive du ~ynh24 épinglée, base MariaDB 10.11 isolée, upgrade et restauration SQL vers une seconde base, 24 correspondances historiques préservées à l'identique.
+- [CI générale](https://github.com/pandor789/easyappointments/actions/runs/53213206082) : PHP 8.2/8.3/8.4 et compilation frontend.
+- [Baïkal](https://github.com/pandor789/easyappointments/actions/runs/53213206088) : quatre combinaisons 0.10.1/0.13.1, Basic/Digest, PHP 8.5 ; parcours HTTP/Chrome : supervision globale et mobile, courriels Mailpit, vérification groupée de 24 lignes éligibles, source historique exclue, détection de doublon/projection et coïncidence, export expurgé, intégrité DB/DAV, reprise après coupure, superposition des trois couches sous Chromium, accès HTTP privé ICS (GET/HEAD, anonymisation, régénération, révocation), titres personnalisables et annulation distante opt-in confirmée après délai, emails réels sur Mailpit, protection des annulations groupées.
+- [ICS](https://github.com/pandor789/easyappointments/actions/runs/53213206112) : PHP 8.2/8.5, données fictives ; fuseaux hiver/été, UID stable, classification des miroirs vérifiés, noms et formats de titre.
+- [Compilation de l'archive et upgrade/restore jetable](https://github.com/pandor789/easyappointments/actions/runs/53213340431) vérifie l’archive du ~ynh25 épinglée, base MariaDB 10.11 isolée, upgrade et restauration SQL vers une seconde base, 24 correspondances historiques préservées à l'identique.
 - Ce dépôt vérifie l'identité, les helpers, la configuration, les scripts backup/restore/upgrade et le téléchargement et SHA-256 de l'archive. Les helpers YunoHost sont simulés pour ces tests. Un déploiement complet dans un conteneur YunoHost reste à vérifier.
 - Un test réel Outlook publié et la validation YunoHost sur votre LAB restent indispensables. Aucune opération sur le serveur réel n'a été exécutée.
 
 ## Mise à jour du LAB
 
-Mise à niveau testée depuis 1.6.1~ynh24.
+Mise à niveau testée depuis 1.6.1~ynh25.
 
 Vérifier l’identifiant et le domaine de test. Continuer uniquement si la sauvegarde réussit. Ne jamais substituer l'ID de production.
 
@@ -231,11 +233,11 @@ Vérifier l’identifiant et le domaine de test. Continuer uniquement si la sauv
 sudo yunohost app info easyappointments-lab
 ```
 
-Continuer uniquement si le domaine est `rdv-test.owavi.com` et que la version est bien `1.6.1~ynh24`.
+Continuer uniquement si le domaine est `rdv-test.owavi.com` et que la version est bien `1.6.1~ynh25`.
 
 ```bash
 sudo yunohost backup create --apps easyappointments-lab && \
-sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/rdv-smtp-lab-v22
+sudo yunohost app upgrade easyappointments-lab -u https://github.com/pandor789/easyappointments-lab_ynh/tree/rdv-sender-lab-v23
 sudo yunohost app info easyappointments-lab
 ```
 
@@ -243,7 +245,7 @@ Avant de remplacer les fichiers puis avant la migration, le script vérifie l’
 
 ## Vérifications après mise à jour
 
-1. Vérifier la version `1.6.1~ynh25` et le domaine `rdv-test.owavi.com`. Ouvrir `/index.php/booking`. Les liens historiques doivent afficher la même interface. Pour une vérification non destructive, consulter uniquement des créneaux et l’aperçu d’annulation. Les actions métier peuvent écrire immédiatement même avec les tâches planifiées arrêtées.
+1. Vérifier la version `1.6.1~ynh26` et le domaine `rdv-test.owavi.com`. Ouvrir `/index.php/booking`. Les liens historiques doivent afficher la même interface. Pour une vérification non destructive, consulter uniquement des créneaux et l’aperçu d’annulation. Les actions métier peuvent écrire immédiatement même avec les tâches planifiées arrêtées.
 2. Dans **Calendrier → Liste des rendez-vous**, choisir un prestataire, ouvrir un détail et parcourir les filtres. En tant qu’administrateur, essayer **Vider l’agenda** et quitter l’aperçu avec **Revenir à la liste**, sans saisir la formule. Vérifier les compteurs avant tout autre essai. Revenir à la grille, passer de la vue 24 heures à la vue détaillée et revenir. Vérifier le fuseau du prestataire et le positionnement des rendez-vous. La désactivation d’une couche ne libère aucun créneau.
 3. Dans **Clients**, exporter puis prévisualiser le même fichier. À données inchangées, le nombre de fiches et de rendez-vous à récupérer doit être nul. Ce contrôle ne nécessite aucune suppression ni validation de restauration.
 4. Avant toute réservation de test, vérifier que les prestataires du LAB ne sont reliés qu’à des calendriers dédiés aux essais. Vérifier aussi les courriels en attente, les adresses de test et la configuration SMTP conservée. L’activation d’une tâche traite aussi son historique en attente. Laisser les tâches arrêtées en cas de doute.
@@ -252,7 +254,7 @@ Avant de remplacer les fichiers puis avant la migration, le script vérifie l’
 
 ## Passage en service
 
-Suivez la [configuration de la version actuelle](#version-ynh25). Contrôlez les opérations en attente avant activation. Les changements manuels peuvent toujours écrire à distance.
+Suivez la [configuration de la version actuelle](#version-ynh26). Contrôlez les opérations en attente avant activation. Les changements manuels peuvent toujours écrire à distance.
 
 ## Tâches planifiées du LAB
 
@@ -279,7 +281,7 @@ sudo systemctl show easyappointments-lab-{outlook,sync,notifications}.service --
 ## Installation initiale (LAB seulement)
 
 ```bash
-sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/rdv-smtp-lab-v22 \
+sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/rdv-sender-lab-v23 \
   -a "domain=rdv-test.owavi.com&init_main_permission=admins&language=french"
 ```
 

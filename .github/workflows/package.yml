@@ -48,7 +48,11 @@ jobs:
               assert required <= names, required - names
               assert {"application/libraries/Mail_attempt.php","application/migrations/075_create_mail_attempts.php","application/controllers/Mail_center.php","application/views/pages/mail_center.php"} <= names
               assert b"mail_center" in archive.read("application/views/components/settings_nav.php")
-              assert b"~ynh25" in archive.read("application/config/app.php")
+              assert b"~ynh26" in archive.read("application/config/app.php")
+              assert b"visibleSender" in archive.read("application/libraries/Ynh_mail.php")
+              assert b"rdv-preview-from" in archive.read("assets/js/pages/rdv_operations.min.js")
+              assert b"rdv-external-probe" in archive.read("application/views/pages/mail_center.php")
+              assert b"identity_saved" in archive.read("application/controllers/Mail_center.php")
               assert b"Ynh_mail::authenticate" in archive.read("application/libraries/Email_messages.php")
               assert b"verify_peer_name" in archive.read("application/libraries/Ynh_mail.php")
               assert b"yunohost" in archive.read("application/views/components/rdv_operations.php")

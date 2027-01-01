@@ -1,5 +1,5 @@
 Complete setup at https://__DOMAIN__/ and create your administrator account.
 
-Open **Settings → Mail and notifications** and check **YunoHost · Application identity**, the reply address and current task choices. Local submission uses STARTTLS on port 587 with application credentials. A previously selected external relay keeps priority.
+On rdv-test.owavi.com the YunoHost profile now displays rdv@owavi.com by default. The SMTP envelope and technical account are unchanged. Existing external relay settings take precedence.
 
-**Test and activate** sends an administrator test and saves your choices upon acceptance. Verify delivery. Active tasks can write to shared Baikal calendars and send queued messages.
+Open **Settings → Mail and notifications**. Check the preview and reply address. **Test and save sender** sends a test to your account and saves the profile upon acceptance, keeping task choices unchanged. Use **Test delivery to another mailbox** for a separate external check. Wait one minute between tests.
