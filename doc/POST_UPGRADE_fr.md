@@ -1,3 +1,11 @@
+## Version 42 · Tableau de bord
+
+Dans l’administration, ouvrez **Tableau de bord**, choisissez un organisateur, puis un service, une date et une heure. **Analyser** étudie une nouvelle réservation publique et les sept jours à partir de cette date. La fiche de rendez-vous propose aussi **Diagnostic du créneau** dans un onglet séparé. Le contrôle utilise la durée du service et inclut le rendez-vous en cours d’édition. Il ne valide aucune réservation. Le contrôle définitif reste celui de l’enregistrement.
+
+**Simuler des marges et un quota journalier** compare les départs disponibles avec une hypothèse. Les marges avant et après le créneau sont comparées aux rendez-vous internes existants, tous services confondus. Le quota porte sur les rendez-vous qui commencent le même jour dans le fuseau de l’organisateur. Les départs sont des alternatives possibles, parfois chevauchantes. Aucune hypothèse n’est appliquée à l’agenda. Zéro désactive une contrainte.
+
+**Supervision** affiche les relevés locaux et le dernier passage des tâches. Une tâche active ne garantit ni la réception des messages ni la fraîcheur d’un calendrier. L’actualisation chaque minute concerne uniquement ce panneau lorsque la page est visible. Le diagnostic reste daté de la dernière analyse et seul le bouton d’analyse ou la sélection d’un départ relit Baïkal. Le bandeau peut être masqué pour 24 h ou désactivé sur ce navigateur pour ce compte. Aucune alerte externe. Aucune migration supplémentaire depuis la version 41.
+
 ## Version 41 · Réservations et rappels
 
 La migration 084 ajoute la date et le résultat d’une éventuelle relance à chaque entrée du journal SMS. Les identifiants, les délais et l’état des rappels sont conservés. Une ligne enregistrée apparaît « Configuré » même si ses rappels sont désactivés. Les champs d’accès restent vides à l’écran. Un test accepté par Free ne déclenche pas l’activation automatique.

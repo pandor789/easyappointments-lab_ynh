@@ -387,6 +387,23 @@ class Baikal_acceptance extends EA_Controller
         $hours=$this->availability->get_available_hours($date,$service,$testProvider);
         $this->verify(in_array('10:00',$hours,true) && !in_array('14:00',$hours,true) && in_array('15:00',$hours,true),
             'Wrong customer availability during leave: '.json_encode($hours));
+        require_once APPPATH.'libraries/Rdv_diagnostic.php';
+        $beforeDiag=[$this->db->count_all('appointments'),$this->db->count_all('caldav_journal'),$this->db->count_all('appointment_notification_outbox')];
+        $good=Rdv_diagnostic::inspect($testProvider,$service,$date,'10:00');
+        $bad=Rdv_diagnostic::inspect($testProvider,$service,$date,'14:00');
+        $this->verify($good['state']==='ok' && $bad['state']==='busy' && count($good['days'])===7 &&
+            count($good['suggestions'])===3 && !str_contains(json_encode($good),'PRIVATE_TITLE'),'Board coverage, privacy or availability failed');
+        $day3=substr($this->day(3),0,10);
+        $testProvider['settings']['working_plan']=json_encode([strtolower(date('l',strtotime($day3)))=>
+            ['start'=>'09:00','end'=>'17:00','breaks'=>[]]]);
+        $plan=Rdv_diagnostic::inspect($testProvider,$service,$day3,'10:00',['quota'=>1]);
+        $this->verify(count($plan['days'][0]['times'])>0 && !$plan['days'][0]['kept'],'Daily quota failed');
+        $gap=Rdv_diagnostic::inspect($testProvider,$service,$day3,'12:30',['before'=>30,'after'=>30]);
+        $this->verify(count($gap['days'][0]['times'])>count($gap['days'][0]['kept']) &&
+            $gap['days'][0]['times']===$plan['days'][0]['times'],'Margins or read-only planning failed');
+        $this->verify($beforeDiag===[$this->db->count_all('appointments'),$this->db->count_all('caldav_journal'),
+            $this->db->count_all('appointment_notification_outbox')],'Board changed business data');
+        $this->passed('DASHBOARD_LIVE_DIAGNOSTIC_QUOTA_MARGINS_PRIVACY_OK');
         $this->passed('BAIKAL_TITLE_ONLY_LIVE_RENAME_PROJECTION_OVERLAP_OK');
         $this->db->where('id',1)->update('rdv_operations',['sync'=>1]);
     }

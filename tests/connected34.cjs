@@ -129,6 +129,33 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
   await page.click('#rdv-sms details button');
   await page.waitForSelector('#rdv-sms [role=status]:has-text("retiré")');
   console.log('FREE_MOBILE_ADMIN_AND_PLACEHOLDER_OK');
+  assert(await page.locator('#rdv-board-link').count());
+  await page.goto(base+'rdv_board');
+  assert.match(await page.innerText('#rdv-watch-state'),/Baïkal/);
+  await page.uncheck('#rdv-auto');
+  await page.uncheck('#rdv-alerts');
+  await page.reload();
+  assert(!await page.isChecked('#rdv-auto') && !await page.isChecked('#rdv-alerts'));
+  await page.check('#rdv-alerts');
+  const date4=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date(Date.now()+4*86400000));
+  await page.fill('#rb-form [name=day]',date4);
+  await page.fill('#rb-form [name=hour]','14:00');
+  await page.click('#rb-form summary');
+  await page.fill('#rb-form [name=before]','15');
+  await page.fill('#rb-form [name=quota]','2');
+  await Promise.all([page.waitForURL(/check=1/),page.click('#rb-form button')]);
+  const result=await page.innerText('#diagnostic');
+  assert.match(result,/Occupé · lecture directe/);
+  assert.doesNotMatch(result,/PRIVATE_TITLE|CI busy interval/);
+  assert.equal(await page.getAttribute('#rb-result','data-state'),'busy');
+  assert.equal(await page.locator('.rb-week .rb-tile').count(),7);
+  for(const width of [1440,820,390]){
+    await page.setViewportSize({width,height:840});
+    assert(await page.locator('#rdv-board').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Board width '+width);
+  }
+  await page.goto(base+'rdv_board?check=1&day=2027-02-31&hour=15%3A00');
+  assert.match(await page.innerText('#diagnostic'),/Vérifiez la date/);
+  console.log('DASHBOARD_ADMIN_1440_820_390_PREFS_AND_BUSY_OK');
   assert.deepEqual(errors,[]);
   console.log('CONNECTED_VIEW_AND_SYNC_BUTTON_OK');
  }catch(e){console.error(e.message.slice(0,400),page.url(),(await page.locator('body').innerText()).slice(0,610));process.exitCode=1}
