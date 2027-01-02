@@ -116,7 +116,7 @@
  $config['version'] = '1.6.1'; // This must be changed manually.
  
 -$config['lab_version'] = $config['version'] . '~ynh31';
-+$config['lab_version'] = $config['version'] . '~ynh33';
++$config['lab_version'] = $config['version'] . '~ynh34';
  
  $config['url'] = Config::BASE_URL;
  
@@ -135,18 +135,6 @@
  
              $this->customers_model->only($customer, $this->allowed_customer_fields);
  
---- a/application/controllers/Caldav.php
-+++ b/application/controllers/Caldav.php
-@@ -103,6 +103,9 @@
-                 $this->caldav_sync->allow_host($caldav_url);
-             }
- 
-+            if (Dav_secondary::sameCollection((int)$provider['id'],$caldav_url)) {
-+                throw new RuntimeException('Ce calendrier est déjà connecté en lecture seule.');
-+            }
-             $calendar = $this->caldav_sync->inspect_calendar($caldav_url, $caldav_username, $caldav_password);
-             if ($calendar['writable'] === false) {
-                 throw new InvalidArgumentException(config('language') === 'french'
 --- a/application/controllers/Calendar.php
 +++ b/application/controllers/Calendar.php
 @@ -270,7 +270,7 @@
@@ -291,16 +279,7 @@
      private function check_event_permissions(int $provider_id): void
 --- a/application/controllers/Console.php
 +++ b/application/controllers/Console.php
-@@ -147,6 +147,8 @@
-         $providers = $this->providers_model->get();
- 
-         foreach ($providers as $provider) {
-+            try { Dav_secondary::refresh($provider); }
-+            catch (Throwable $e) { log_message('error','Secondary calendar polling failed.'); }
-             if (filter_var($provider['settings']['google_sync'], FILTER_VALIDATE_BOOLEAN)) {
-                 Google::sync((string) $provider['id']);
-             }
-@@ -166,6 +168,8 @@
+@@ -166,6 +166,8 @@
              } catch (Throwable $e) {
                  log_message('error', 'Outlook snapshot worker failed for provider ' . (int) $provider['id']);
              }
@@ -311,7 +290,7 @@
      }
 --- a/application/controllers/Outlook_settings.php
 +++ b/application/controllers/Outlook_settings.php
-@@ -4,12 +4,22 @@
+@@ -4,12 +4,21 @@
  
  class Outlook_settings extends EA_Controller
  {
@@ -328,13 +307,12 @@
 +        $this->store = match ($this->slot) {
 +            'outlook'=>Outlook_calendar_store::class,
 +            'outlook2'=>Outlook_secondary::class,
-+            'dav2'=>Dav_secondary::class,
-+            default=>throw new InvalidArgumentException('Invalid source'),
++            default=>show_error('Abonnement indisponible.',404),
 +        };
          $this->output->set_header('Cache-Control: no-store, private');
          $this->output->set_header('Referrer-Policy: no-referrer');
          $this->load->model('providers_model');
-@@ -47,15 +57,15 @@
+@@ -47,7 +56,7 @@
          if ($selected && !in_array($selected, array_column($providers, 'id'), true)) {
              show_error('Forbidden', 403);
          }
@@ -342,9 +320,8 @@
 +        $status = $selected ? ($this->store)::status($this->provider($selected)) : ['enabled' => false, 'fresh' => false];
          $user = session('user_id');
          html_vars([
--            'page_title' => 'Outlook / ICS',
-+            'page_title' => $this->slot==='dav2' ? 'Caldav_Baïkal 2' : 'Outlook / ICS',
-             'active_menu' => PRIV_SYSTEM_SETTINGS,
+             'page_title' => 'Outlook / ICS',
+@@ -55,7 +64,7 @@
              'user_display_name' => $this->accounts->get_user_display_name($user),
              'privileges' => $this->roles_model->get_permissions_by_slug(session('role_slug')),
              'outlook_providers' => $providers,
@@ -353,7 +330,7 @@
              'outlook_status' => $status,
              'outlook_feedback' => $this->session->flashdata('outlook_feedback'),
          ]);
-@@ -69,13 +79,13 @@
+@@ -69,13 +78,13 @@
              show_error('Method not allowed', 405);
          }
          $provider = $this->provider((int) $this->input->get('provider_id'));
@@ -369,19 +346,17 @@
      }
  
      public function connect(): void
-@@ -91,7 +101,10 @@
+@@ -91,7 +100,8 @@
              if (!is_string($url)) {
                  throw new InvalidArgumentException('Missing Outlook link.');
              }
 -            Outlook_calendar_store::connect($provider, trim($url));
-+            $payload = $this->slot==='dav2'
-+                ? json_encode([trim($url),trim((string)$this->input->post('dav_login')),$this->input->post('dav_password')],JSON_THROW_ON_ERROR)
-+                : trim($url);
++            $payload=trim($url);
 +            ($this->store)::connect($provider, $payload);
              $this->feedback($id, 'connected');
          } catch (Throwable $e) {
              // No original exception or request content (including ICS URL).
-@@ -105,7 +118,7 @@
+@@ -105,7 +115,7 @@
          $id = (int) $this->input->post('provider_id');
          $provider = $this->provider($id);
          try {
@@ -390,7 +365,7 @@
              $this->feedback($id, 'renamed');
          } catch (Throwable $e) { $this->feedback($id, 'rename_failed'); }
      }
-@@ -118,7 +131,7 @@
+@@ -118,7 +128,7 @@
          $id = (int) $this->input->post('provider_id');
          $provider = $this->provider($id);
          try {
@@ -399,7 +374,7 @@
              $this->feedback($id, $ok ? 'refreshed' : 'refresh_failed');
          } catch (Throwable $e) {
              $this->feedback($id, 'refresh_failed');
-@@ -136,7 +149,7 @@
+@@ -136,7 +146,7 @@
              show_error('Confirmation required', 400);
          }
          try {
@@ -417,7 +392,7 @@
 +    // These sources are updated by the production package, after the upstream build.
 +    if (in_array($uri, ['assets/js/utils/calendar_default_view.js','assets/js/utils/ui.js',
 +        'assets/js/components/appointments_modal.js','assets/js/http/calendar_http_client.js',
-+        'assets/js/pages/booking_settings.js','assets/js/pages/caldav_settings.js'], true)) $minify=false;
++        'assets/js/pages/legal_settings.js','assets/js/pages/booking_settings.js','assets/js/pages/caldav_settings.js'], true)) $minify=false;
  
      if ($minify && str_contains(basename($uri), '.js') && !str_contains(basename($uri), '.min.js') && !$debug) {
          $uri = str_replace('.js', '.min.js', $uri);
@@ -617,42 +592,6 @@
                  return true; // Transport failure/unknown interval: fail closed.
              }
          }
---- a/application/libraries/Caldav_sync.php
-+++ b/application/libraries/Caldav_sync.php
-@@ -318,6 +318,33 @@
-      *
-      * @return array<string, string> Resource href => iCalendar data.
-      */
-+    public function read_busy_only(string $url,string $login,string $password,DateTimeImmutable $from,
-+        DateTimeImmutable $to,DateTimeZone $zone): array
-+    {
-+        return $this->readBusyReport($this->get_http_client($url,$login,$password),$from,$to,$zone);
-+    }
-+
-+    private function readBusyReport(Client $client,DateTimeImmutable $from,DateTimeImmutable $to,DateTimeZone $zone): array
-+    {
-+        $this->assert_caldav_calendar_collection($client);
-+        $report=$this->fetch_events($client,$from->format('Y-m-d H:i:s'),$to->format('Y-m-d H:i:s'),$zone);
-+        $all=[];
-+        foreach ($this->read_calendar_report($report) as $ics) {
-+            foreach (Ics_busy_source::parse($ics,$from,$to,$zone) as $interval) {
-+                $all[]=$interval;
-+                if (count($all)>10000) throw new RuntimeException('Too many calendar intervals.');
-+            }
-+        }
-+        usort($all,static fn($a,$b)=>strcmp($a['start_utc'],$b['start_utc']));
-+        $merged=[];
-+        foreach ($all as $interval) {
-+            $i=count($merged)-1;
-+            if ($i<0 || $interval['start_utc']>$merged[$i]['end_utc']) $merged[]=$interval;
-+            else $merged[$i]['end_utc']=max($merged[$i]['end_utc'],$interval['end_utc']);
-+        }
-+        return $merged;
-+    }
-+
-     private function read_calendar_report(ResponseInterface $response): array
-     {
-         if ($response->getStatusCode() !== 207) {
 --- a/application/libraries/Calendar_identity.php
 +++ b/application/libraries/Calendar_identity.php
 @@ -3,7 +3,7 @@
@@ -710,7 +649,7 @@
              }
 -            $status[] = ['provider_id' => $id, 'provider_name' => $name, 'timezone' => $provider['timezone'],
 +            $extra=[];
-+            foreach (['outlook2'=>Outlook_secondary::class, 'dav2'=>Dav_secondary::class] as $key=>$store) {
++            foreach (['outlook2'=>Outlook_secondary::class] as $key=>$store) {
 +                $part=$store::displayIntervals($provider,$from,$to);
 +                if ($part['state']==='disabled') continue;
 +                $label=$store::name($provider);
@@ -788,7 +727,7 @@
                  }
              } catch (Throwable $e) { /* unavailable is never treated as empty */ }
          }
-+        $extras=['outlook2'=>Outlook_secondary::class, 'dav2'=>Dav_secondary::class];
++        $extras=['outlook2'=>Outlook_secondary::class];
 +        $states=$checks=$busy=[];
 +        foreach ($extras as $key=>$store) {
 +            $checks[$key]=$store::status($provider);
@@ -859,7 +798,7 @@
                  if ($mirror) {
                      $add('expected_mirror', $a, $r);
 -                } elseif ($a['kind'] === 'outlook' || $r['kind'] === 'outlook') {
-+                } elseif (in_array($a['kind'],['outlook','outlook2','dav2'],true) || in_array($r['kind'],['outlook','outlook2','dav2'],true)) {
++                } elseif (in_array($a['kind'],['outlook','outlook2'],true) || in_array($r['kind'],['outlook','outlook2'],true)) {
                      if ($a['kind'] !== $r['kind']) $add('outlook_overlap', $a, $r);
                  } elseif ($exact) {
                      $add('same_slot', $a, $r);
@@ -939,7 +878,7 @@
          if (!$ok) {
              throw new RuntimeException('Calendar snapshot could not be saved.');
          }
-@@ -86,18 +89,32 @@
+@@ -86,18 +89,18 @@
  
      private static function window(array $provider): array
      {
@@ -952,23 +891,8 @@
      private static function snapshot(array $provider, string $url, ?callable $reader): array
      {
 -        [$from, $to] = self::window($provider);
--        Ics_busy_source::validateUrl($url);
 +        [$from, $to] = static::window($provider);
-+        if (static::class === Dav_secondary::class) {
-+            [$endpoint,$login,$password]=json_decode($url,true,8,JSON_THROW_ON_ERROR);
-+            if (!is_string($endpoint) || !str_starts_with($endpoint,'https://') ||
-+                !is_string($login) || !$login || !is_string($password) || !$password ||
-+                strlen($url)>8192 || rtrim($endpoint,'/')===rtrim($provider['settings']['caldav_url']??'','/')) {
-+                throw new InvalidArgumentException('Choose a different HTTPS calendar.');
-+            }
-+            if ($reader===null) {
-+                $CI=get_instance();
-+                $CI->load->library('caldav_sync');
-+                $reader=static fn($ignored,$a,$b,$zone) => $CI->caldav_sync->read_busy_only($endpoint,$login,$password,$a,$b,$zone);
-+            }
-+        } else {
-+            Ics_busy_source::validateUrl($url);
-+        }
+         Ics_busy_source::validateUrl($url);
          $intervals = $reader
 -            ? $reader($url, $from, $to, self::zone($provider))
 -            : (new Ics_busy_source())->read($url, $from, $to, self::zone($provider));
@@ -977,7 +901,7 @@
          // The parser promises ordered, clipped, merged UTC intervals. Do not
          // persist or use a response that does not satisfy this contract.
          if (!is_array($intervals) || count($intervals) > 10000) {
-@@ -108,8 +125,8 @@
+@@ -108,8 +111,8 @@
              if (array_keys($interval) !== ['start_utc', 'end_utc']) {
                  throw new RuntimeException('Invalid calendar snapshot.');
              }
@@ -988,7 +912,7 @@
              if ($a <= $previous || $a >= $b || $a < $from->getTimestamp() || $b > $to->getTimestamp() ||
                  gmdate('Y-m-d\TH:i:s\Z', $a) !== $interval['start_utc'] ||
                  gmdate('Y-m-d\TH:i:s\Z', $b) !== $interval['end_utc']) {
-@@ -118,7 +135,7 @@
+@@ -118,7 +121,7 @@
              $previous = $b;
          }
          return [
@@ -997,7 +921,7 @@
              'intervals' => json_encode($intervals, JSON_THROW_ON_ERROR),
              'last_success' => gmdate('Y-m-d H:i:s'), 'last_error' => null, 'attempt_token' => null,
          ];
-@@ -131,16 +148,17 @@
+@@ -131,16 +134,17 @@
              throw new RuntimeException('Test reader is CLI only.');
          }
          $id = (int) $provider['id'];
@@ -1020,7 +944,7 @@
                  'encrypted_url' => $encrypted, 'generation' => bin2hex(random_bytes(16)),
                  'last_attempt' => gmdate('Y-m-d H:i:s'),
              ], $current === null);
-@@ -161,23 +179,23 @@
+@@ -161,23 +165,23 @@
          $id = (int) $provider['id'];
          Caldav_journal::lock();
          try {
@@ -1049,7 +973,7 @@
          } catch (Throwable $e) {
              // No raw transport error, link, calendar bytes or event details in logs.
              $snapshot = ['last_error' => 'refresh_failed', 'attempt_token' => null];
-@@ -185,11 +203,11 @@
+@@ -185,11 +189,11 @@
  
          Caldav_journal::lock();
          try {
@@ -1063,7 +987,7 @@
              return $snapshot['last_error'] === null;
          } finally {
              Caldav_journal::unlock();
-@@ -200,7 +218,7 @@
+@@ -200,7 +204,7 @@
      {
          Caldav_journal::lock();
          try {
@@ -1072,7 +996,7 @@
                  throw new RuntimeException('Calendar source could not be disconnected.');
              }
          } finally {
-@@ -212,13 +230,14 @@
+@@ -212,13 +216,14 @@
      {
          return $row['timezone'] === $provider['timezone'] && !empty($row['last_success']) &&
              !empty($row['covered_start']) && !empty($row['covered_end']) && $row['intervals'] !== null &&
@@ -1090,7 +1014,7 @@
          return Calendar_identity::preferences($provider, $row['generation'] ?? null)['outlook_name'];
      }
  
-@@ -226,8 +245,12 @@
+@@ -226,8 +231,12 @@
      {
          Caldav_journal::lock();
          try {
@@ -1104,7 +1028,7 @@
              Calendar_identity::saveOutlook((int) $provider['id'], $row['generation'], $name);
          } finally { Caldav_journal::unlock(); }
      }
-@@ -235,13 +258,13 @@
+@@ -235,13 +244,13 @@
      /** Safe status for administration; no URL, raw snapshot or event content. */
      public static function status(array $provider): array
      {
@@ -1121,13 +1045,13 @@
              'last_success' => $row['last_success'], 'last_attempt' => $row['last_attempt'],
              'covered_start' => $row['covered_start'], 'covered_end' => $row['covered_end'],
              'last_error' => $row['last_error'], 'interval_count' => count(json_decode($row['intervals'] ?? '[]', true) ?? []),
-@@ -254,15 +277,26 @@
+@@ -254,15 +263,26 @@
       */
      public static function dayIntervals(array $provider, string $date): ?array
      {
 -        $row = self::row((int) $provider['id']);
 +        $all=[];
-+        foreach ([self::class, Outlook_secondary::class, Dav_secondary::class] as $source) {
++        foreach ([self::class, Outlook_secondary::class] as $source) {
 +            $part=$source::oneDay($provider,$date);
 +            if ($part===null) return null;
 +            $all=array_merge($all,$part);
@@ -1151,7 +1075,7 @@
          } catch (Throwable $e) {
              return null;
          }
-@@ -271,22 +305,22 @@
+@@ -271,22 +291,22 @@
      /** Projection to provider wall time, preserving half-open interval comparisons. */
      private static function intervals(array $row, array $provider, DateTimeImmutable $start, DateTimeImmutable $end): ?array
      {
@@ -1181,7 +1105,7 @@
                  return null;
              }
              $previous = $b;
-@@ -322,8 +356,8 @@
+@@ -322,8 +342,8 @@
      /** Read the cached busy coverage without refreshing or persisting anything. */
      public static function auditIntervals(array $provider, DateTimeImmutable $start, DateTimeImmutable $end): ?array
      {
@@ -1192,7 +1116,7 @@
      }
  
      /** Calendar display: use only the intersection of fresh cached coverage with the visible range.
-@@ -331,18 +365,18 @@
+@@ -331,18 +351,18 @@
       */
      public static function displayIntervals(array $provider, string $from, string $to): array
      {
@@ -1215,7 +1139,7 @@
              $coverageStart = new DateTimeImmutable($row['covered_start'], new DateTimeZone('UTC'));
              $coverageEnd = new DateTimeImmutable($row['covered_end'], new DateTimeZone('UTC'));
              $lo = $start > $coverageStart ? $start : $coverageStart;
-@@ -351,7 +385,7 @@
+@@ -351,7 +371,7 @@
                  $result['state'] = 'outside_coverage';
                  return $result;
              }
@@ -1224,12 +1148,12 @@
              if ($intervals !== null) {
                  $result['intervals'] = $intervals;
                  $result['state'] = $lo == $start && $hi == $end ? 'fresh' : 'partial';
-@@ -363,19 +397,27 @@
+@@ -363,19 +383,27 @@
      /** Final booking/update check (called under the shared local calendar lock). */
      public static function blocksBooking(array $provider, array $appointment): bool
      {
 -        $row = self::row((int) $provider['id']);
-+        foreach ([self::class, Outlook_secondary::class, Dav_secondary::class] as $source) {
++        foreach ([self::class, Outlook_secondary::class] as $source) {
 +            if ($source::oneBlocks($provider,$appointment)) return true;
 +        }
 +        return false;
@@ -1255,12 +1179,12 @@
              if ($intervals === null) {
                  return true;
              }
-@@ -395,10 +437,34 @@
+@@ -395,10 +423,18 @@
      public static function blocksRecord(array $appointment): bool
      {
          $id = (int) $appointment['id_users_provider'];
 -        if (!self::row($id)) {
-+        if (!static::row($id) && !Outlook_secondary::row($id) && !Dav_secondary::row($id)) {
++        if (!static::row($id) && !Outlook_secondary::row($id)) {
              return false;
          }
 -        $provider = self::db()->select('id, timezone')->get_where('users', ['id' => $id])->row_array();
@@ -1276,22 +1200,6 @@
 +    protected const TABLE='outlook_secondary';
 +    protected const LABEL='Outlook 2';
 +    protected const CONTEXT='outlook2:';
-+}
-+
-+final class Dav_secondary extends Outlook_calendar_store
-+{
-+    protected const TABLE='dav_secondary';
-+    protected const LABEL='Caldav_Baïkal 2';
-+    protected const CONTEXT='dav2:';
-+    protected const POLL_INTERVAL=60;
-+
-+    public static function sameCollection(int $id,string $url): bool
-+    {
-+        $row=parent::row($id);
-+        if (!$row) return false;
-+        $data=json_decode(parent::open($row['encrypted_url'],$id),true,8,JSON_THROW_ON_ERROR);
-+        return rtrim($data[0],'/')===rtrim($url,'/');
-+    }
 +}
 --- /dev/null
 +++ b/application/migrations/079_extra_calendar_sources.php
@@ -1435,18 +1343,17 @@
                      <p class="text-muted mb-0"><?= $t('Synchronisez les rendez-vous clients ; les indisponibilités internes restent locales.', 'Sync customer appointments; internal restrictions stay local.') ?></p>
                  </div>
                  <a href="<?= site_url('integrations') ?>" class="btn btn-outline-secondary">
-@@ -16,6 +16,10 @@
+@@ -16,6 +16,9 @@
                  </a>
              </div>
  
 +            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-+                <strong>Agenda principal · Synchronisation bidirectionnelle</strong>
-+                <a class="btn btn-sm btn-outline-primary" id="rdv-dav2" href="<?= e(site_url('outlook_settings').'?slot=dav2&provider_id='.(int)vars('baikal_selected_provider')) ?>">Second calendrier · Lecture seule</a>
++                <strong>Synchronisation bidirectionnelle</strong>
 +            </div>
              <div id="baikal-feedback" class="alert" role="status" aria-live="polite" hidden></div>
  
              <div class="card mb-4">
-@@ -51,7 +55,7 @@
+@@ -51,7 +54,7 @@
                              </div>
                          </div>
                          <div id="baikal-held-warning" class="alert alert-warning mt-3 mb-0" hidden>
@@ -1455,7 +1362,7 @@
                              <strong id="baikal-held">—</strong>.
                              <?= $t('Ces éléments sont protégés et ne bloquent pas la synchronisation normale.', 'These entries are held and do not block normal synchronization.') ?>
                          </div>
-@@ -78,15 +82,15 @@
+@@ -78,15 +81,15 @@
                      <h5 id="calendar-identity-heading"><?= $t('Identité des calendriers et libellé des rendez-vous', 'Calendar identity and appointment titles') ?></h5>
                      <div class="row g-3">
                          <div class="col-md-6">
@@ -1476,7 +1383,7 @@
                              <select class="form-select" id="calendar-title-format" disabled>
                                  <option value="service"><?= $t('Nom du calendrier · Service', 'Calendar name · Service') ?></option>
                                  <option value="service_client"><?= $t('Nom du calendrier · Service · Client', 'Calendar name · Service · Customer') ?></option>
-@@ -96,13 +100,13 @@
+@@ -96,13 +99,13 @@
                          </div>
                          <div class="col-md-4 d-flex align-items-end"><button class="btn btn-outline-primary" type="button" id="calendar-identity-save" disabled><?= $t('Enregistrer les noms', 'Save names') ?></button></div>
                      </div>
@@ -1493,7 +1400,7 @@
                      <p class="form-text mb-0" id="remote-cancel-enabled"><?= $t('La suppression vérifiée est prioritaire sur les modifications locales. Retrouvez la dernière version dans l’historique. Les clients sont prévenus pour les rendez-vous à venir si les e-mails sont activés et leur adresse valide.', 'Confirmed deletions take priority over local edits. Find the last version in history. Future bookings with a valid address trigger mail if customer notifications are enabled.') ?></p>
                      <?php if (session('role_slug')===DB_SLUG_ADMIN): ?>
                      <a class="btn btn-outline-primary mt-3" href="<?= e(site_url('deleted_appointments')) ?>"><?= $t('Historique des suppressions','Deletion history') ?></a>
-@@ -116,8 +120,8 @@
+@@ -116,8 +119,8 @@
                  <div class="card-body">
                      <div class="d-flex flex-wrap gap-2 justify-content-between align-items-start">
                          <div>
@@ -1504,7 +1411,7 @@
                              <p class="small mb-2"><?= $t('Seuls les rendez-vous clients, sans noms, notes ni liens privés, sont inclus. Les blocages internes et événements externes ne sont pas publiés.', 'Only customer appointments, without names, notes or private links, are included. Internal restrictions and external events are not published.') ?></p>
                              <strong id="ea-subscription-status" class="small" role="status" aria-live="polite">—</strong>
                          </div>
-@@ -154,7 +158,7 @@
+@@ -154,7 +157,7 @@
                      </div>
                      <div class="row g-2 mt-3">
                          <div class="col-md-4"><div class="border rounded p-3 h-100">
@@ -1513,7 +1420,7 @@
                              <div class="small"><?= $t('Rendez-vous clients uniquement en sortie', 'Only customer appointments exported') ?></div>
                          </div></div>
                          <div class="col-md-4"><div class="border rounded p-3 h-100">
-@@ -168,7 +172,7 @@
+@@ -168,7 +171,7 @@
                              <div id="supervision-notification-counts" class="small mt-1">—</div>
                          </div></div>
                      </div>
@@ -1522,7 +1429,7 @@
                      <div id="supervision-results" hidden>
                          <p id="supervision-scope" class="small fw-semibold" role="status" aria-live="polite"></p>
                          <div id="supervision-summary" class="border rounded p-3 mb-3"></div>
-@@ -198,7 +202,7 @@
+@@ -198,7 +201,7 @@
                      </div>
                      <div id="held-review-results" hidden>
                          <div id="held-review-summary" class="small fw-semibold my-3" role="status" aria-live="polite"></div>
@@ -1531,7 +1438,7 @@
                          <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
                              <button id="held-review-all" type="button" class="btn btn-primary" disabled>
                                  <i class="fas fa-search me-2"></i><?= $t('Vérifier toutes les lignes de cette page', 'Verify all rows on this page') ?>
-@@ -223,7 +227,7 @@
+@@ -223,7 +226,7 @@
                                      <tr>
                                          <th scope="col"><?= $t('Correspondance', 'Mapping') ?></th>
                                          <th scope="col"><?= $t('Situation locale et doublons', 'Local evidence and duplicates') ?></th>
@@ -1540,7 +1447,7 @@
                                          <th scope="col"><?= $t('Traitement recommandé', 'Proposed handling') ?></th>
                                      </tr>
                                  </thead>
-@@ -248,7 +252,7 @@
+@@ -248,7 +251,7 @@
                              <label for="baikal-url" class="form-label"><?= $t('Adresse CalDAV du serveur', 'Server CalDAV address') ?></label>
                              <input id="baikal-url" class="form-control" type="url" required
                                  placeholder="https://caldav.example.org/baikal/dav.php/" autocomplete="off">
@@ -1576,7 +1483,7 @@
                      <input type="checkbox" class="form-check-input calendar-layer-toggle mt-0" id="calendar-layer-outlook" value="outlook" checked>
                      <span class="badge" style="background:#7054a0;color:white">Outlook</span>
                  </label>
-+                <?php foreach (['dav2'=>'#00636b','outlook2'=>'#74407f'] as $layer=>$color): ?>
++                <?php foreach (['outlook2'=>'#74407f'] as $layer=>$color): ?>
 +                <label class="form-check form-check-inline mb-0 d-flex gap-2 align-items-center d-none" id="layer-<?= $layer ?>">
 +                    <input type="checkbox" class="form-check-input calendar-layer-toggle mt-0" value="<?= $layer ?>" checked>
 +                    <span class="badge" style="background:<?= $color ?>;color:white"></span>
@@ -1633,7 +1540,7 @@
  $cards=[
 -    'baikal'=>['Baïkal / CalDAV',$t('Synchronisez les rendez-vous dans les deux sens. Les indisponibilités internes restent locales.','Sync appointments both ways. Internal blocks stay local.'),'caldav_settings','calendar-check'],
 -    'outlook'=>['Microsoft Outlook / ICS',$t('Bloquez les créneaux occupés en lecture seule, sans révéler le détail des événements.','Block busy times in read-only mode without revealing event details.'),'outlook_settings','calendar'],
-+    'baikal'=>['Caldav_Baïkal',$t('Un agenda principal bidirectionnel et un second en lecture seule. Les indisponibilités internes restent locales.','Sync appointments both ways. Internal blocks stay local.'),'caldav_settings','calendar-check'],
++    'baikal'=>['Caldav_Baïkal',$t('Un agenda bidirectionnel par organisateur. Les indisponibilités internes restent locales.','Sync appointments both ways. Internal blocks stay local.'),'caldav_settings','calendar-check'],
 +    'outlook'=>['Microsoft Outlook / ICS',$t('Deux abonnements ICS par organisateur. Seules les plages occupées sont utilisées.','Block busy times in read-only mode without revealing event details.'),'outlook_settings','calendar'],
      'mirotalk'=>['MiroTalk',$t('Créez un lien de visioconférence unique par rendez-vous et définissez le format de chaque service.','Create unique video links and set a meeting format for each service.'),'mirotalk_settings','video'],
 -    'google-calendar'=>['Google Calendar',$t('Synchronisation Google par organisateur, en alternative à Baïkal.','Sync each organizer with Google as an alternative to Baikal.'),'google_calendar_settings','calendar-alt'],
@@ -1647,7 +1554,7 @@
  <?php section('content'); ?>
  <?php
  $t = static fn($fr, $en) => config('language') === 'french' ? $fr : $en;
-+$slot=vars('source_slot'); $dav=$slot==='dav2';
++$slot=vars('source_slot');
  $status = vars('outlook_status');
  $selected = (int) vars('outlook_selected');
  $security = get_instance()->security;
@@ -1656,7 +1563,7 @@
      'refreshed' => $t('Disponibilités actualisées.', 'Busy intervals refreshed.'),
      'disconnected' => $t('Abonnement retiré. Aucun événement Outlook ou Baïkal n’a été modifié.', 'Subscription removed. No Outlook or Baikal events were changed.'),
 -    'connect_failed' => $t('Connexion impossible. Vérifiez le lien ICS publié (HTTPS), le réseau et le partage. La configuration précédente est conservée.', 'Could not connect. Check the published HTTPS ICS link, network and sharing. Previous setup is preserved.'),
-+    'connect_failed' => $t('Vérifiez l’URL HTTPS, les accès et le partage. Pour CalDAV, choisissez une autre collection que la principale. La configuration précédente est conservée.', 'Could not connect. Check the published HTTPS ICS link, network and sharing. Previous setup is preserved.'),
++    'connect_failed' => $t('Vérifiez l’URL HTTPS, les accès et le partage. La configuration précédente est conservée.', 'Could not connect. Check the published HTTPS ICS link, network and sharing. Previous setup is preserved.'),
      'refresh_failed' => $t('Actualisation impossible ou déjà en cours. Le dernier relevé valide est conservé.', 'Refresh failed or is already running. The last valid snapshot is retained.'),
      'disconnect_failed' => $t('Déconnexion impossible.', 'Could not disconnect.'),
  ];
@@ -1665,7 +1572,7 @@
              <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center border-bottom pb-3 mb-4">
                  <div>
 -                    <h4 class="mb-1">Microsoft Outlook / ICS</h4>
-+                    <h4 class="mb-1"><?= $dav?'Caldav_Baïkal 2 · Lecture seule':'Microsoft Outlook / ICS' ?></h4>
++                    <h4 class="mb-1"><?= 'Microsoft Outlook / ICS' ?></h4>
                      <p class="text-muted mb-0"><?= $t('Abonnement en lecture seule. Seuls les créneaux occupés sont utilisés.', 'Read-only subscription. Only busy intervals are used.') ?></p>
                  </div>
                  <a class="btn btn-outline-secondary" href="<?= site_url('integrations') ?>"><?= lang('back') ?></a>
@@ -1674,7 +1581,7 @@
                  <div class="alert <?= in_array($feedback, ['connected','refreshed','disconnected','renamed'], true) ? 'alert-success' : 'alert-warning' ?>" role="status"><?= e($messages[$feedback]) ?></div>
              <?php endif; ?>
 +            <nav class="d-flex flex-wrap gap-2 mb-3 justify-content-center" aria-label="Calendrier en lecture seule">
-+                <?php foreach (['outlook'=>'Outlook 1','outlook2'=>'Outlook 2','dav2'=>'Caldav_Baïkal 2'] as $key=>$label): ?>
++                <?php foreach (['outlook'=>'Outlook 1','outlook2'=>'Outlook 2'] as $key=>$label): ?>
 +                <a class="btn btn-sm <?= $key===$slot?'btn-primary':'btn-outline-primary' ?>" <?= $key===$slot?'aria-current="page"':'' ?>
 +                   href="<?= e(site_url('outlook_settings').'?provider_id='.$selected.'&slot='.$key) ?>"><?= $label ?></a>
 +                <?php endforeach; ?>
@@ -1693,7 +1600,7 @@
                              <label class="form-label" for="outlook-calendar-name"><?= $t('Nom du calendrier affiché', 'Displayed calendar name') ?></label>
                              <div class="input-group">
                                  <input class="form-control" id="outlook-calendar-name" name="calendar_name" maxlength="60" value="<?= e($status['name'] ?? 'Outlook') ?>">
-@@ -75,26 +83,36 @@
+@@ -75,29 +83,20 @@
                          <?php if ($status['last_error']): ?><p class="text-warning mt-3 mb-0"><?= $t('Dernière actualisation en échec.', 'Last refresh failed.') ?></p><?php endif; ?>
                          <form method="post" action="<?= site_url('outlook_settings/refresh') ?>" class="mt-3">
                              <input type="hidden" name="<?= e($csrfName) ?>" value="<?= e($csrfToken) ?>">
@@ -1711,31 +1618,23 @@
                      <input type="hidden" name="<?= e($csrfName) ?>" value="<?= e($csrfToken) ?>">
 -                    <input type="hidden" name="provider_id" value="<?= $selected ?>">
 +                    <input type="hidden" name="slot" value="<?= e($slot) ?>"><input type="hidden" name="provider_id" value="<?= $selected ?>">
-+                    <?php if ($dav): ?>
-+                    <p class="form-text">Copiez l’URL complète du second calendrier depuis Thunderbird. Utilisez un compte en lecture seule si disponible. Les plages occupées bloquent les réservations. Aucun rendez-vous ne sera écrit dans cet agenda.</p>
-+                    <label for="dav-url">URL HTTPS du calendrier</label>
-+                    <input type="url" required id="dav-url" name="ics_url" autocomplete="off" class="form-control mb-2">
-+                    <label for="dav-user">Identifiant CalDAV</label>
-+                    <input required id="dav-user" name="dav_login" class="form-control mb-2" autocomplete="off">
-+                    <label for="dav-secret">Mot de passe CalDAV</label>
-+                    <input required type="password" id="dav-secret" name="dav_password" class="form-control mb-2" autocomplete="new-password">
-+                    <?php else: ?>
                      <label class="form-label" for="outlook-ics-url"><?= $t('Lien ICS publié depuis Outlook', 'Published Outlook ICS link') ?></label>
                      <input class="form-control" type="password" id="outlook-ics-url" name="ics_url" autocomplete="new-password" maxlength="4096" required>
                      <p class="form-text"><?= $t('Collez le lien HTTPS ICS, et non le lien HTML. Ce lien donne accès au calendrier : il est confidentiel, chiffré sur le serveur et jamais réaffiché.', 'Paste the HTTPS ICS link, not an HTML link. It grants calendar access: it is confidential, encrypted on the server and never displayed again.') ?></p>
-+                    <?php endif; ?>
-                     <div><button class="btn btn-primary"><?= $t('Vérifier et connecter', 'Verify and connect') ?></button></div>
-                 </form>
-                 <?php if ($status['enabled']): ?>
-                     <form method="post" action="<?= site_url('outlook_settings/disconnect') ?>" class="card card-body">
+-                    <div><button class="btn btn-primary"><?= $t('Vérifier et connecter', 'Verify and connect') ?></button></div>
+-                </form>
+-                <?php if ($status['enabled']): ?>
+-                    <form method="post" action="<?= site_url('outlook_settings/disconnect') ?>" class="card card-body">
 -                        <h5><?= $t('Déconnecter Outlook', 'Disconnect Outlook') ?></h5>
-+                        <h5><?= $t('Déconnecter ce calendrier', 'Disconnect Outlook') ?></h5>
-                         <input type="hidden" name="<?= e($csrfName) ?>" value="<?= e($csrfToken) ?>">
+-                        <input type="hidden" name="<?= e($csrfName) ?>" value="<?= e($csrfToken) ?>">
 -                        <input type="hidden" name="provider_id" value="<?= $selected ?>">
-+                        <input type="hidden" name="slot" value="<?= e($slot) ?>"><input type="hidden" name="provider_id" value="<?= $selected ?>">
-                         <p class="form-text"><?= $t('Retire les occupations Outlook du calcul des disponibilités. Ne modifie aucun calendrier externe.', 'Removes Outlook occupancy from availability. Does not modify any external calendar.') ?></p>
-                         <div class="form-check mb-3"><input type="checkbox" class="form-check-input" required name="confirm_disconnect" value="1" id="outlook-confirm"><label class="form-check-label" for="outlook-confirm"><?= $t('Confirmer le retrait de cette source', 'Confirm removing this source') ?></label></div>
-                         <div><button class="btn btn-outline-danger"><?= $t('Déconnecter', 'Disconnect') ?></button></div>
+-                        <p class="form-text"><?= $t('Retire les occupations Outlook du calcul des disponibilités. Ne modifie aucun calendrier externe.', 'Removes Outlook occupancy from availability. Does not modify any external calendar.') ?></p>
+-                        <div class="form-check mb-3"><input type="checkbox" class="form-check-input" required name="confirm_disconnect" value="1" id="outlook-confirm"><label class="form-check-label" for="outlook-confirm"><?= $t('Confirmer le retrait de cette source', 'Confirm removing this source') ?></label></div>
+-                        <div><button class="btn btn-outline-danger"><?= $t('Déconnecter', 'Disconnect') ?></button></div>
++                    <div><button class="btn btn-outline-danger"><?= $t('Déconnecter', 'Disconnect') ?></button></div>
+                     </form>
+                 <?php endif; ?>
+             <?php endif; ?>
 --- /dev/null
 +++ b/assets/css/rdv32.css
 @@ -0,0 +1,76 @@
@@ -2030,19 +1929,7 @@
   *
   * @package     EasyAppointments
   * @author      A.Tselegidis <alextselegidis@gmail.com>
-@@ -18,6 +18,11 @@
-     const fr = vars('language') === 'french';
-     const t = (french, english) => fr ? french : english;
-     const $provider = $('#baikal-provider');
-+    $('#rdv-dav2').on('click',function(){
-+        const url=new URL(this.href);
-+        url.searchParams.set('provider_id',$provider.val());
-+        this.href=url.href;
-+    });
-     const $form = $('#baikal-connection-form');
-     const $url = $('#baikal-url');
-     const $username = $('#baikal-username');
-@@ -83,13 +88,13 @@
+@@ -83,13 +83,13 @@
              same_slot: t('Créneaux identiques à examiner', 'Identical slots to review'),
              uid_collision: t('Identifiants distants répétés', 'Repeated remote identifiers'),
              booking_overlap: t('Chevauchements avec un rendez-vous', 'Overlaps with appointment'),
@@ -2053,14 +1940,14 @@
 -            projection: t('Projection Baïkal', 'Baikal projection'), unverified: t('Lien non vérifié', 'Unverified link'),
 -            baikal: 'Baïkal', outlook: 'Outlook'};
 +            projection: t('Projection Caldav_Baïkal', 'Baikal projection'), unverified: t('Lien non vérifié', 'Unverified link'),
-+            baikal: 'Caldav_Baïkal', outlook: 'Outlook 1', outlook2:'Outlook 2', dav2:'Caldav_Baïkal 2'};
++            baikal: 'Caldav_Baïkal', outlook: 'Outlook 1', outlook2:'Outlook 2'};
          $('#supervision-results').prop('hidden', false);
 -        $('#supervision-scope').text(d.from + ' — ' + d.to + ' (' + d.timezone + ') · Baïkal : ' + states[d.baikal] + ' · Outlook : ' + states[d.outlook]);
 +        $('#supervision-scope').text(d.from + ' — ' + d.to + ' (' + d.timezone + ') · Caldav_Baïkal : ' + states[d.baikal] + ' · Outlook : ' + states[d.outlook] + Object.entries(d.extra_sources || {}).filter(([,v])=>v!=='disabled').map(([k,v])=>' · '+kinds[k]+' : '+states[v]).join(''));
          // Use native DOM construction for the result table. Every value is
          // assigned as text; no HTML parsing or external content is accepted.
          const summary = document.getElementById('supervision-summary');
-@@ -103,13 +108,13 @@
+@@ -103,13 +103,13 @@
              parent.appendChild(node);
              return node;
          };
@@ -2076,7 +1963,7 @@
              d.counts.outlook_intervals + ' ' + t('plages Outlook', 'Outlook busy intervals') + ' · ' +
              (d.held.current + d.held.historical) + ' ' + t('correspondances protégées (voir audit dédié)', 'held mappings (see dedicated audit)'));
          const list = appendText(summary, 'ul', '', 'mb-0');
-@@ -535,8 +540,8 @@
+@@ -535,8 +535,8 @@
              $badge.addClass('text-bg-secondary').text(t('État inconnu', 'Status unknown'));
          }
          renderSupervisionStatus();
@@ -2087,7 +1974,7 @@
          $('#calendar-title-format').val(current?.identity?.format || 'service');
          const recent = current?.remote_cancellations || [];
          const list = document.getElementById('remote-cancellations-list');
-@@ -733,7 +738,7 @@
+@@ -733,7 +733,7 @@
          }));
  
          $('#baikal-disconnect').on('click', () => {
@@ -2105,7 +1992,15 @@
   *
   * @package     EasyAppointments
   * @author      A.Tselegidis <alextselegidis@gmail.com>
-@@ -83,7 +83,7 @@
+@@ -68,6 +68,7 @@
+     function restoreLayers() {
+         try {
+             const saved = JSON.parse(window.localStorage.getItem('EasyAppointments.CalendarLayers.v1') || '{}');
++            if (saved?.easyappointments===false && saved?.baikal===false && saved?.outlook===false) return;
+             document.querySelectorAll('.calendar-layer-toggle').forEach(input => {
+                 if (typeof saved[input.value] === 'boolean') input.checked = saved[input.value];
+             });
+@@ -83,7 +84,7 @@
          try {
              return new Intl.DateTimeFormat(fr ? 'fr-FR' : undefined, {
                  timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -2114,7 +2009,7 @@
              }).format(date);
          } catch (e) { return Number.isNaN(date.getTime()) ? '' : date.toISOString(); }
      }
-@@ -108,19 +108,23 @@
+@@ -108,19 +109,23 @@
                      layerLabel('configuré, aucun succès enregistré', 'configured, no success recorded'))
                  : layerLabel('non connecté', 'not connected');
              const identity = provider.identity || {};
@@ -2136,11 +2031,11 @@
  
      function externalEvent(source, title, start, end, providerName) {
 -        const color = source === 'outlook' ? EVENT_COLORS.outlook : source === 'baikal' ? EVENT_COLORS.baikal : EVENT_COLORS.externalUnknown;
-+        const color = source === 'dav2' ? '#00636b' : source === 'outlook2' ? '#74407f' : source === 'outlook' ? EVENT_COLORS.outlook : source === 'baikal' ? EVENT_COLORS.baikal : EVENT_COLORS.externalUnknown;
++        const color = source === 'outlook2' ? '#74407f' : source === 'outlook' ? EVENT_COLORS.outlook : source === 'baikal' ? EVENT_COLORS.baikal : EVENT_COLORS.externalUnknown;
          return {title, start: moment(start).toDate(), end: moment(end).toDate(), allDay: false,
              color, textColor: '#ffffff', editable: false, startEditable: false, durationEditable: false,
              classNames: ['fc-calendar-external', 'fc-layer-' + source], data: {name: title, notes: providerName || ''},
-@@ -140,7 +144,7 @@
+@@ -140,7 +145,7 @@
              // A linked local appointment is shown as a read-only Baikal mirror
              // only if the journal records its known common revision.
              localRows.filter(row => row.baikal_mirror).forEach(row => {
@@ -2149,7 +2044,7 @@
                      row.start_datetime, row.end_datetime, [row.provider?.first_name, row.provider?.last_name].filter(Boolean).join(' ')));
              });
          }
-@@ -149,21 +153,83 @@
+@@ -149,21 +154,83 @@
          if (visible.easyappointments) {
              events = events.concat(createUnavailabilityEvents(localRestrictions));
              events = events.concat(createBlockedPeriodEvents(response.blocked_periods));
@@ -2227,18 +2122,18 @@
          });
 -        if (visible.outlook) {
 -            (response.calendar_layers?.outlook_busy || []).forEach(row => events.push(externalEvent('outlook',
-+        for (const key of ['outlook2','dav2']) {
++        for (const key of ['outlook2']) {
 +            const names=[...new Set((response.calendar_layers?.providers||[]).map(p=>p.extra?.[key]?.name).filter(Boolean))];
 +            const label=document.getElementById('layer-'+key);
 +            label.classList.toggle('d-none',!names.length);
-+            label.querySelector('span').textContent=names.length===1 ? names[0] : key==='dav2'?'Caldav_Baïkal 2':'Outlook 2';
++            label.querySelector('span').textContent=names.length===1 ? names[0] : 'Outlook 2';
 +        }
 +        {
 +            (response.calendar_layers?.outlook_busy || []).filter(r=>visible[r.layer||'outlook']).forEach(row => events.push(externalEvent(row.layer||'outlook',
                  (row.source_label || 'Outlook') + ' · ' + layerLabel('Occupé', 'Busy'), row.start_datetime, row.end_datetime, [row.provider_name, row.timezone].filter(Boolean).join(' · '))));
          }
          fullCalendar.addEventSource(events);
-@@ -172,10 +238,10 @@
+@@ -172,10 +239,10 @@
  
      // Helper Functions
  
@@ -2251,7 +2146,7 @@
          all: {slotMinTime: '00:00', slotMaxTime: '24:00', slotDuration: '01:00', slotLabelInterval:'01:00'},
          detail: {slotMinTime: '00:00', slotMaxTime: '24:00', slotDuration: '00:15', slotLabelInterval:'01:00'},
      };
-@@ -188,8 +254,13 @@
+@@ -188,8 +255,13 @@
      function fitScale() {
          if (!scaleInput || !fullCalendar) return;
          $calendar.attr('data-scale', scaleInput.value);
@@ -2267,7 +2162,7 @@
          fullCalendar.updateSize();
      }
  
-@@ -197,7 +268,7 @@
+@@ -197,7 +269,7 @@
          if (!scaleInput) return;
          let saved;
          try { saved = localStorage.getItem(scaleKey); } catch {}
@@ -2276,7 +2171,7 @@
          $calendar.attr('data-scale', scaleInput.value);
          scaleInput.addEventListener('change', () => {
              const mode = scaleInput.value;
-@@ -208,7 +279,7 @@
+@@ -208,7 +280,7 @@
              });
              requestAnimationFrame(() => {
                  fitScale();
@@ -2285,7 +2180,7 @@
              });
          });
          let handle;
-@@ -946,7 +1017,10 @@
+@@ -946,7 +1018,10 @@
       * Handle calendar dates change (view render).
       */
      function onDatesSet() {
@@ -2297,7 +2192,7 @@
          if (!$selectFilterItem.val()) return;
  
          refreshCalendarAppointments(
-@@ -1022,11 +1096,11 @@
+@@ -1022,11 +1097,11 @@
  
              const prefix = Number(appointment.owavi_local_restore) ? layerLabel('Restauré · local · ', 'Restored · local · ') : '';
              const organisation = appointment.owavi_organisation ? ' · ' + appointment.owavi_organisation : '';
@@ -2311,7 +2206,7 @@
                  classNames: ['fc-layer-easyappointments'].concat(showBaikal && appointment.baikal_mirror ? ['fc-layer-mirror'] : []),
                  start: moment(appointment.start_datetime).toDate(),
                  end: moment(appointment.end_datetime).toDate(),
-@@ -1053,7 +1127,7 @@
+@@ -1053,7 +1128,7 @@
              }
  
              return {
@@ -2320,7 +2215,7 @@
                  start: moment(unavailability.start_datetime).toDate(),
                  end: moment(unavailability.end_datetime).toDate(),
                  allDay: false,
-@@ -1076,7 +1150,7 @@
+@@ -1076,7 +1151,7 @@
          if (!blockedPeriods) return [];
  
          return blockedPeriods.map((blockedPeriod) => ({
@@ -2329,7 +2224,45 @@
              start: moment(blockedPeriod.start_datetime).toDate(),
              end: moment(blockedPeriod.end_datetime).toDate(),
              allDay: true,
-@@ -1426,22 +1500,27 @@
+@@ -1334,7 +1409,7 @@
+         // Filter change
+         $selectFilterItem.on('change', () => {
+             const providerId = $selectFilterItem.val();
+-            const provider = findProvider(providerId);
++            const provider = isProviderFilter() ? findProvider(providerId) : null;
+ 
+             if (provider?.timezone) {
+                 $('.provider-timezone').text(vars('timezones')[provider.timezone]);
+@@ -1342,7 +1417,9 @@
+ 
+             $('#insert-working-plan-exception').toggle(isProviderFilter());
+             $reloadAppointments.trigger('click');
+-            window.localStorage.setItem('EasyAppointments.SelectFilterItem', providerId);
++            try {
++                localStorage.setItem('rdv.filter.v2',JSON.stringify({id:providerId,type:getSelectedFilterType()||'all'}));
++            } catch (_) {}
+         });
+     }
+ 
+@@ -1365,7 +1442,7 @@
+                 columnFormat = 'ddd M/D';
+                 break;
+             default:
+-                throw new Error('Invalid date format setting: ' + vars('date_format'));
++                columnFormat='ddd D/M';
+         }
+         switch (vars('time_format')) {
+             case 'military':
+@@ -1377,7 +1454,7 @@
+                 slotTimeFormat = 'h a';
+                 break;
+             default:
+-                throw new Error('Invalid time format setting: ' + vars('time_format'));
++                timeFormat=slotTimeFormat='HH:mm';
+         }
+ 
+         return {columnFormat, timeFormat, slotTimeFormat};
+@@ -1426,22 +1503,27 @@
      function initialize() {
          const {columnFormat, timeFormat, slotTimeFormat} = getFormatSettings();
          prepareScale();
@@ -2360,7 +2293,7 @@
              eventTimeFormat: timeFormat,
              eventTextColor: '#333',
              eventColor: EVENT_COLORS.default,
-@@ -1454,7 +1533,7 @@
+@@ -1454,7 +1536,7 @@
              headerToolbar: {
                  left: 'prev,next today',
                  center: 'title',
@@ -2369,6 +2302,30 @@
              },
              buttonText: {
                  today: lang('today'),
+@@ -1489,14 +1571,15 @@
+ 
+         addEventListeners();
+ 
+-        // Restore saved filter selection
+-        const savedFilter = window.localStorage.getItem('EasyAppointments.SelectFilterItem');
+-
+-        if (savedFilter && $selectFilterItem.find('option[value="' + savedFilter + '"]').length) {
+-            $selectFilterItem.val(savedFilter).trigger('change');
+-        } else {
+-            $reloadAppointments.trigger('click');
+-        }
++        // Restore only a typed filter. Service and provider IDs can be identical.
++        const options=Array.from($selectFilterItem[0].options);
++        const providers=options.filter(o=>o.getAttribute('type')===FILTER_TYPE_PROVIDER);
++        let saved;
++        try { saved=JSON.parse(localStorage.getItem('rdv.filter.v2')); } catch (_) {}
++        const restored=options.find(o=>o.value===saved?.id && (o.getAttribute('type')||'all')===saved?.type);
++        const initial=restored || (providers.length===1 ? providers[0] : null);
++        if (initial) $selectFilterItem[0].selectedIndex=initial.index;
++        $selectFilterItem.trigger('change');
+ 
+         // Display edit dialog if appointment hash provided
+         if (vars('edit_appointment')) {
 --- a/assets/js/utils/ui.js
 +++ b/assets/js/utils/ui.js
 @@ -41,7 +41,7 @@

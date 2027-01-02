@@ -29,7 +29,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
-          extensions: mbstring, curl, mysqli, pdo_mysql, xml, gd, intl
+          extensions: pdo_sqlite, mbstring, curl, mysqli, pdo_mysql, xml, gd, intl
           coverage: none
       - name: Static isolation, scheduler, shell syntax and manifest checks
         run: python3 tests/check_package.py --require-php
@@ -247,7 +247,7 @@ jobs:
 
           sql "SELECT version FROM ea_migrations"
           test "$(sql "SELECT version FROM ea_migrations")" -eq 80
-          grep ynh33 application/config/app.php
+          grep ynh34 application/config/app.php
           sed -i '/class Console extends EA_Controller/{n;a\    public function test32(): void { require FCPATH."check32.php"; }
           }' application/controllers/Console.php
           cp "$root/tests/production32.php" check32.php
@@ -265,4 +265,25 @@ jobs:
           npm install --ignore-scripts --no-audit --no-fund playwright-core@1.55.0
           cp "$root/tests/browser32.cjs" .
           CHROME="$(command -v google-chrome)" node browser32.cjs || { tail -c 800 "$RUNNER_TEMP/web.log"; exit 1; }
-          grep -F THREE_READ_ONLY_SOURCES_OK "$RUNNER_TEMP/extra.log"
+          grep -F OUTLOOK_AND_BUSY_TESTS_OK "$RUNNER_TEMP/extra.log"
+
+          # Scope all remote operations to an isolated loopback Baikal.
+          export EA_BAIKAL_FIXTURE=1 EA_BAIKAL_VERSION=0.13.1 EA_BAIKAL_AUTH_TYPE=Basic
+          mkdir -p "$RUNNER_TEMP/real-dav"
+          curl -fsSL --retry 3 https://github.com/sabre-io/Baikal/releases/download/0.13.1/baikal-0.13.1.zip -o baikal.zip
+          echo "c24875733394dcf4f2f95bb18dac0e9eacc4392082e1960f08122c18304ccd56  baikal.zip" | sha256sum --check
+          unzip -q baikal.zip -d "$RUNNER_TEMP/real-dav"
+          export EA_BAIKAL_ROOT="$RUNNER_TEMP/real-dav/baikal"
+          if ! test -f "$EA_BAIKAL_ROOT/html/dav.php"; then export EA_BAIKAL_ROOT="$RUNNER_TEMP/real-dav"; fi
+          mkdir -p "$EA_BAIKAL_ROOT/config"
+          php "$root/tests/seed-baikal.php"
+          bash "$root/tests/fixture-server.sh" start
+          trap 'kill "$server" || true; bash "$root/tests/fixture-server.sh" stop' EXIT
+          cp "$root/tests/Baikal_acceptance.php" "$fixture/application/controllers/"
+          cd "$fixture"
+          php index.php baikal_acceptance run 2>&1 | tee "$RUNNER_TEMP/dav.log"
+          grep -Fx 'BAIKAL ACCEPTANCE PASSED' "$RUNNER_TEMP/dav.log"
+          php index.php console scheduled sync
+          cd "$RUNNER_TEMP"
+          cp "$root/tests/connected34.cjs" .
+          CHROME="$(command -v google-chrome)" node connected34.cjs
