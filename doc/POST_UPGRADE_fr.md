@@ -1,12 +1,22 @@
-## Version 35 · Agenda et synchronisation
+## Version 36 · Agenda et synchronisation
 
 1. Ouvrez Calendrier et sélectionnez un organisateur. Vérifiez la grille mensuelle et les sources visibles. Le paquet rétablit la lecture des scripts modifiés pour le groupe www-data.
 2. Dans Paramètres → Intégrations → CalDAV, vérifiez l’organisateur et utilisez « Tester la connexion ». Le test consulte le calendrier principal. Les deux abonnements Outlook restent disponibles. L’onglet Secondaire accepte une autre collection CalDAV en lecture seule. La tâche Baïkal lit les deux calendriers. Toute ancienne connexion secondaire restée en base depuis la version 33 doit être vérifiée. Le paquet conserve les réglages existants.
 3. Si la tâche est en pause, ouvrez Messagerie et notifications → Tâches automatiques. Cochez Baïkal et, si nécessaire, Outlook. Laissez la file d’envoi dans son état actuel. Cliquez sur « Enregistrer les tâches ». La reprise concerne tous les organisateurs connectés et peut écrire dans Baïkal.
 4. Retournez dans CalDAV, puis cliquez sur « Actualiser l’état » après deux minutes. Vérifiez que la dernière synchronisation réussie avance. Le réveil du minuteur seul ne suffit pas.
 
-5. Dans la vue deux mois, cliquez sur une date, vérifiez les propositions puis fermez le formulaire. La grille doit rester sur les deux mêmes mois.
-6. Si un abonnement en lecture seule dépasse 20 minutes sans lecture valide, utilisez « Actualiser et rechercher ». En cas d’échec, vérifiez la tâche dans Messagerie et notifications et la dernière lecture dans la fiche de la source. Une recherche interrompue ne permet pas de conclure à l’absence de créneaux.
+5. Dans les vues mois et deux mois, cliquez sur une date. En semaine et journée, cliquez sur une heure, vérifiez les propositions puis fermez le formulaire. La grille doit rester sur les deux mêmes mois.
+6. Si un abonnement dépasse sa durée maximale sans lecture valide, utilisez « Actualiser et rechercher ». En cas d’échec, vérifiez la tâche dans Messagerie et notifications et la dernière lecture dans la fiche de la source. Une recherche interrompue ne permet pas de conclure à l’absence de créneaux.
+
+## Santé des calendriers
+
+Dans Paramètres → Santé des calendriers, vérifiez le dernier succès par organisateur et par source. Le bandeau d’administration indique une tâche en pause, un réveil manquant, un relevé périmé ou des échecs répétés. Aucune alerte n’est envoyée par e-mail.
+
+Le calendrier Baïkal principal garde une vérification directe obligatoire. Chacun des trois calendriers de lecture seule démarre en mode strict (20 minutes). Pour l’un d’eux, choisissez « Tolérant · 2 h » puis Enregistrer sur sa fiche. Les options 1 h et 6 h sont également disponibles. La durée totale part de la dernière lecture réussie. Pendant cette période, une nouvelle indisponibilité ajoutée hors de l’application peut être ignorée. Les occupations connues restent bloquantes. La première lecture, le fuseau et la couverture de la date doivent être valides. Une reconnexion réinitialise le choix au mode strict.
+
+Le minuteur Outlook se réveille chaque minute. Les lectures normales restent espacées de cinq minutes. En cas d’échec, les nouvelles tentatives sont espacées de 1, 2, 4 puis 8 minutes environ. Un succès rétablit le rythme normal. Les opérations CalDAV en file conservent leurs propres règles de reprise.
+
+Pour un rappel qui ne doit pas bloquer les réservations, marquez l’événement « Libre » dans votre agenda. Un événement occupé toute la journée bloque la journée. L’affichage ou le masquage d’un calendrier ne modifie pas les réservations.
 
 ## Origine des indisponibilités
 

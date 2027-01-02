@@ -351,7 +351,7 @@
      /**
       * Check whether the provider is already booked for the requested time period.
       *
-@@ -389,18 +412,95 @@
+@@ -389,18 +412,111 @@
  
              $appointment_id = request('appointment_id');
  
@@ -401,13 +401,22 @@
 +                    'paused'=>$source['paused'],'refresh_slot'=>$canRefresh?$source['slot']:null]);
 +                return;
 +            }
-+            $remote = Outlook_calendar_store::blocksBooking($provider,$check);
++            $problem=Outlook_calendar_store::diagnostic($provider,$check);
++            if (($problem['reason']??'')==='coverage' || Caldav_journal::hasUnsettled($provider)) {
++                json_response(['success'=>true,'conflict'=>true,'override'=>false,'unverified'=>true,
++                    'suggestions'=>[],'timezone'=>$provider['timezone'],
++                    'message'=>($problem['reason']??'')==='coverage'
++                        ? $problem['name'].' · Cette date dépasse la période vérifiable. Choisissez une date plus proche.'
++                        : 'Baïkal · Une opération en attente empêche de vérifier les disponibilités.']);
++                return;
++            }
++            $remote=$problem!==null;
 +            // The final save retains its live CalDAV verification under the sync lock.
 +            $result['conflict'] = $remote || $local;
 +            $result['suggestions'] = [];
 +            $result['timezone'] = $provider['timezone'];
 +            $result['override'] = !$remote;
-+            if ($remote) $result['message']='Ce créneau est occupé ou hors de la période couverte par un calendrier en lecture seule.';
++            if ($remote) $result['message']=$problem['name'].' · Créneau occupé.';
 +            if ($result['conflict'] || request('suggest')==='1') {
 +                $this->load->library('availability');
 +                $service=$this->services_model->find($serviceId);
@@ -421,8 +430,15 @@
 +                    $this->load->library('caldav_sync');
 +                    $entry=$id ? Caldav_journal::row($provider,$id) : null;
 +                    $own=($entry['ownership']??'')==='owned' ? $entry['uid'] : null;
-+                    $events=$this->caldav_sync->get_sync_events($provider,$date->format('Y-m-d H:i:s'),
-+                        $date->modify('+32 days')->format('Y-m-d H:i:s'));
++                    try {
++                        $events=$this->caldav_sync->get_sync_events($provider,$date->format('Y-m-d H:i:s'),
++                            $date->modify('+32 days')->format('Y-m-d H:i:s'));
++                    } catch (Throwable $e) {
++                        json_response(['success'=>true,'conflict'=>true,'override'=>false,'unverified'=>true,
++                            'suggestions'=>[],'timezone'=>$provider['timezone'],
++                            'message'=>'Baïkal principal · Lecture impossible. Réessayez après rétablissement de la connexion.']);
++                        return;
++                    }
 +                    foreach ($events as $event) {
 +                        if ($event['id']===$own || $event['status']==='CANCELLED' ||
 +                            strcasecmp($event['transparency']??'OPAQUE','TRANSPARENT')===0 ||
@@ -459,7 +475,7 @@
          } catch (Throwable $e) {
              json_exception($e);
          }
-@@ -593,6 +693,33 @@
+@@ -593,6 +709,33 @@
          } catch (Throwable $e) {
              json_exception($e);
          }
@@ -1573,7 +1589,7 @@
              $coverageStart = new DateTimeImmutable($row['covered_start'], new DateTimeZone('UTC'));
              $coverageEnd = new DateTimeImmutable($row['covered_end'], new DateTimeZone('UTC'));
              $lo = $start > $coverageStart ? $start : $coverageStart;
-@@ -351,31 +422,54 @@
+@@ -351,43 +422,75 @@
                  $result['state'] = 'outside_coverage';
                  return $result;
              }
@@ -1608,32 +1624,62 @@
      {
 -        $row = self::row((int) $provider['id']);
 +        foreach (self::SOURCES as $source) {
-+            if ($source::oneBlocks($provider,$appointment)) return true;
++            if ($source::reason($provider,$appointment)!==null) return true;
 +        }
 +        return false;
 +    }
 +
-+    protected static function oneBlocks(array $provider, array $appointment): bool
++    public static function diagnostic(array $provider,array $appointment): ?array
++    {
++        foreach (self::SOURCES as $slot=>$store) {
++            $reason=$store::reason($provider,$appointment);
++            if ($reason) return ['reason'=>$reason,'name'=>$store::name($provider),'slot'=>$slot];
++        }
++        return null;
++    }
++
++    protected static function reason(array $provider, array $appointment): ?string
 +    {
 +        $row = static::row((int) $provider['id']);
          if (!$row) {
-             return false;
-         }
-         try {
+-            return false;
+-        }
+-        try {
 -            $zone = self::zone($provider);
++            return null;
++        }
++        try {
 +            $zone = static::zone($provider);
              $start = new DateTimeImmutable($appointment['start_datetime'], $zone);
              $end = new DateTimeImmutable($appointment['end_datetime'], $zone);
              if ($start->format('Y-m-d H:i:s') !== $appointment['start_datetime'] ||
                  $end->format('Y-m-d H:i:s') !== $appointment['end_datetime']) {
-                 return true; // Nonexistent/invalid local clock times.
-             }
+-                return true; // Nonexistent/invalid local clock times.
+-            }
 -            $intervals = self::intervals($row, $provider, $start, $end);
++                return 'coverage'; // Nonexistent/invalid local clock times.
++            }
 +            $intervals = static::intervals($row, $provider, $start, $end);
              if ($intervals === null) {
-                 return true;
+-                return true;
++                return 'coverage';
              }
-@@ -395,10 +489,34 @@
+             foreach ($intervals as $i) {
+                 if ($i['start_datetime'] < $appointment['end_datetime'] &&
+                     $i['end_datetime'] > $appointment['start_datetime']) {
+-                    return true;
++                    return 'occupied';
+                 }
+             }
+-            return false;
++            return null;
+         } catch (Throwable $e) {
+-            return true;
++            return 'coverage';
+         }
+     }
+ 
+@@ -395,10 +498,34 @@
      public static function blocksRecord(array $appointment): bool
      {
          $id = (int) $appointment['id_users_provider'];
@@ -2764,7 +2810,7 @@
 +        const panel=$('#rdv-slots').empty();
 +        if (result.conflict) $('<strong>').text(result.message).appendTo(panel);
 +        if(result.unverified){
-+            $('<div>').text('Disponibilités non vérifiées. La recherche reprendra après actualisation.').appendTo(panel);
++            $('<div>').text(result.refresh_slot?'Disponibilités non vérifiées. Relancez la recherche après actualisation.':'La disponibilité de ce créneau reste à vérifier.').appendTo(panel);
 +            if(result.refresh_slot){
 +                const pid=$selectProvider.val();
 +                $('<button type="button" class="btn btn-primary btn-sm">').text('Actualiser et rechercher')
