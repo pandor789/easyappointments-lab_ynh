@@ -2233,7 +2233,7 @@
          });
  
          legalSettings.push({
-@@ -170,16 +170,32 @@
+@@ -170,16 +170,33 @@
      /**
       * Initialize the module.
       */
@@ -2243,7 +2243,8 @@
 +    }
 +
 +    function getContent(field) {
-+        return field.data('trumbowyg') ? field.trumbowyg('html') : field.val();
++        const editor=field.closest('.legal-sheet').find('.trumbowyg-editor')[0];
++        return editor ? editor.innerHTML : field.val();
 +    }
 +
      function initialize() {
