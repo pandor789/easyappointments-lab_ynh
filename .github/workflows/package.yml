@@ -227,10 +227,14 @@ jobs:
           before=$(sql 'SELECT COUNT(*) FROM ea_users')
           test "$before" -gt 0
           sql "UPDATE ea_settings SET value='regular' WHERE name='time_format'"
+          mv application/migrations/080_busy_origin.php "$RUNNER_TEMP/"
+          php index.php console migrate
+          test "$(sql 'SELECT version FROM ea_migrations')" -eq 79
+          mv "$RUNNER_TEMP/080_busy_origin.php" application/migrations/
           php index.php console migrate
           test "$(sql 'SELECT COUNT(*) FROM ea_users')" = "$before"
           test "$(sql "SELECT value FROM ea_settings WHERE name='time_format'")" = military
-          echo UPGRADE_31_TO_32_OK
+          echo UPGRADE_31_TO_32_TO_33_OK
           test "$(sql 'SELECT COUNT(*) FROM ea_appointments')" = 0
           test "$(sql 'SELECT COUNT(*) FROM ea_caldav_journal')" = 0
           test "$(sql 'SELECT COUNT(*) FROM ea_rdv_operations WHERE id=1 AND sync=0 AND outlook=0 AND notifications=0')" = 1
@@ -242,8 +246,8 @@ jobs:
           echo EMPTY_AGENDA_AND_PAUSED_TASKS_OK
 
           sql "SELECT version FROM ea_migrations"
-          test "$(sql "SELECT version FROM ea_migrations")" -eq 79
-          grep ynh32 application/config/app.php
+          test "$(sql "SELECT version FROM ea_migrations")" -eq 80
+          grep ynh33 application/config/app.php
           sed -i '/class Console extends EA_Controller/{n;a\    public function test32(): void { require FCPATH."check32.php"; }
           }' application/controllers/Console.php
           cp "$root/tests/production32.php" check32.php

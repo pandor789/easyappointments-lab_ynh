@@ -1,6 +1,6 @@
-# Gestionnaire de RDV · OWAVI · 1.6.1~ynh32
+# Gestionnaire de RDV · OWAVI · 1.6.1~ynh33
 
-Paquet YunoHost pour **rdv.owavi.com** uniquement. Cette branche de production reprend l’[application validée](https://github.com/pandor789/easyappointments/tree/f0421981d1528a110fee5c33e5b74960cec27c0d) et l’archive contrôlée par SHA-256 du LAB. Le correctif dans `conf/production.patch` sépare l’identité de messagerie, le calendrier d’abonnement et les libellés. La version de production ajoute la migration 079 pour les deux abonnements supplémentaires, la présentation compacte et la recherche de créneaux.
+Paquet YunoHost pour **rdv.owavi.com** uniquement. Cette branche de production reprend l’[application validée](https://github.com/pandor789/easyappointments/tree/f0421981d1528a110fee5c33e5b74960cec27c0d) et l’archive contrôlée par SHA-256 du LAB. Le correctif dans `conf/production.patch` sépare l’identité de messagerie, le calendrier d’abonnement et les libellés. La version de production ajoute la migration 080 pour distinguer les occurrences CalDAV des plages locales sans correspondance vérifiée.
 
 | Ressource | Production | LAB |
 |---|---|---|
@@ -12,13 +12,13 @@ Paquet YunoHost pour **rdv.owavi.com** uniquement. Cette branche de production r
 
 Les calendriers et les boîtes de réception restent des ressources extérieures. Deux applications isolées peuvent agir sur les mêmes données si elles reçoivent les mêmes accès.
 
-## Mise à jour depuis la production 31
+## Mise à jour depuis la production 32
 
 Vérifiez que l’application installée est bien **owavirdv** sur **rdv.owavi.com**. La commande suivante crée une sauvegarde avant de lancer la mise à jour.
 
 ```bash
 sudo yunohost backup create --apps owavirdv &&
-sudo yunohost app upgrade owavirdv -u https://github.com/pandor789/easyappointments-lab_ynh/tree/production-owavirdv-ynh32 &&
+sudo yunohost app upgrade owavirdv -u https://github.com/pandor789/easyappointments-lab_ynh/tree/production-owavirdv-ynh33 &&
 sudo yunohost app info owavirdv
 ```
 
@@ -29,7 +29,7 @@ Le français et l’affichage 24 h deviennent les valeurs par défaut. Les nouve
 Vérifiez que le domaine est présent dans YunoHost, dispose d’un certificat valide et ne sert plus d’application. Conservez la sauvegarde de la précédente installation. Aucune reprise de fiches, réservations, liens privés ou identifiants du LAB. Aucun changement de domaine du LAB.
 
 ```bash
-sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/production-owavirdv-ynh32 -a 'domain=rdv.owavi.com&init_main_permission=admins&language=french' &&
+sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/production-owavirdv-ynh33 -a 'domain=rdv.owavi.com&init_main_permission=admins&language=french' &&
 sudo yunohost app info owavirdv
 ```
 
