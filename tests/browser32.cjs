@@ -38,11 +38,13 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
    assert.equal((await getConflict()).conflict,true);
    assert(!(await page.locator('#rdv-unverified').innerText()).includes('NOT_PUBLIC'));
    console.log('ONE_CLICK_RELEASE_RESTORE_OK',w);
+   await page.evaluate(()=>$('#appointments-modal').on('shown.bs.modal',function(){this.dataset.ready='yes';})
+      .on('hide.bs.modal',function(){delete this.dataset.ready;}));
    const inMonth=page.locator('.fc-dayGridMonth-view td.fc-daygrid-day[data-date]:not(.fc-day-other)').nth(12);
    const date=await inMonth.getAttribute('data-date');
    const [dayClick]=await Promise.all([page.waitForResponse(r=>r.url().includes('check_provider_conflict')),inMonth.locator('.fc-daygrid-day-frame').click({position:{x:5,y:5}})]);
    assert.equal(new URLSearchParams(dayClick.request().postData()).get('start_datetime').slice(0,10),date);
-   await page.waitForSelector('#appointments-modal.show');
+   await page.waitForSelector('#appointments-modal.show[data-ready=yes]');
    assert(await page.isVisible('.fc-dayGridMonth-view'));
    await page.click('#appointments-modal .btn-close');
    await page.waitForSelector('#appointments-modal',{state:'hidden'});
@@ -58,7 +60,7 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
    const [suggest]=await Promise.all([page.waitForResponse(r=>r.url().includes('check_provider_conflict')),cell.locator('.fc-daygrid-day-frame').click({position:{x:6,y:6}})]);
    assert.equal(new URLSearchParams(suggest.request().postData()).get('whole_day'),'1');
    assert.equal(new URLSearchParams(suggest.request().postData()).get('start_datetime').slice(0,10),target);
-   await page.waitForSelector('#appointments-modal.show');
+   await page.waitForSelector('#appointments-modal.show[data-ready=yes]');
    if(w===1440) {
      const issue=await suggest.json();
      assert(issue.unverified && issue.paused && issue.refresh_slot==='outlook2');
@@ -88,11 +90,12 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))));
      await lane.scrollIntoViewIfNeeded();
      const rect=await lane.boundingBox();
+     console.log('GRID_HIT',view,w,await page.evaluate(r=>document.elementFromPoint(r.x+r.width*.67,r.y+r.height*.22)?.className,rect));
      const [hourClick]=await Promise.all([page.waitForResponse(r=>r.url().includes('check_provider_conflict')),page.mouse.click(rect.x+rect.width*.67,rect.y+rect.height*.22)]);
      const selected=new URLSearchParams(hourClick.request().postData());
      assert.equal(selected.get('start_datetime').slice(11,16),'10:00');
      assert.equal(selected.get('whole_day'),'0');
-     await page.waitForSelector('#appointments-modal.show');
+     await page.waitForSelector('#appointments-modal.show[data-ready=yes]');
      assert(!await page.isVisible('#message-modal'));
      await page.click('#appointments-modal .btn-close');
      await page.waitForSelector('#appointments-modal',{state:'hidden'});
