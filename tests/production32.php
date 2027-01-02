@@ -34,5 +34,23 @@ Outlook_secondary::disconnect($provider);
 assert(count(Outlook_calendar_store::dayIntervals($provider,$day->format('Y-m-d')))===1);
 Outlook_calendar_store::disconnect($provider);
 assert(Outlook_calendar_store::dayIntervals($provider,$day->format('Y-m-d'))===[]);
+// Exercise the real read-only CalDAV transport methods against a disposable DAV response.
+$this->load->library('caldav_sync');
+$report=static fn($property)=>new GuzzleHttp\Psr7\Response(207,[],
+    '<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>/cal/one</d:href><d:propstat><d:prop>'.
+    $property.'</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>');
+$dt=gmdate('Ymd\THis\Z',$day->getTimestamp()+3600);
+$ics="BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nBEGIN:VEVENT\r\nUID:demo\r\nSUMMARY:Secret\r\nDTSTART:$dt\r\nDURATION:PT30M\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+$mock=new GuzzleHttp\Handler\MockHandler([$report('<d:resourcetype><d:collection/><c:calendar/></d:resourcetype>'),
+    $report('<c:calendar-data>'.$ics.'</c:calendar-data>')]);
+$history=[]; $stack=GuzzleHttp\HandlerStack::create($mock);
+$stack->push(GuzzleHttp\Middleware::history($history));
+$client=new GuzzleHttp\Client(['base_uri'=>'https://calendar.example.invalid/dav/cal/','handler'=>$stack]);
+$method=new ReflectionMethod($this->caldav_sync,'readBusyReport');
+$busy=$method->invoke($this->caldav_sync,$client,$day,$day->modify('+1 day'),$zone);
+assert(array_map(fn($r)=>$r['request']->getMethod(),$history)===['PROPFIND','REPORT']);
+assert(count($busy)===1 && array_keys($busy[0])===['start_utc','end_utc']);
+assert(strtotime($busy[0]['start_utc'])===$day->getTimestamp()+3600);
+fwrite(STDERR,"DAV_READ_ONLY_AND_PRIVATE_OK\n");
 fwrite(STDERR,"THREE_READ_ONLY_SOURCES_OK\n");
 } catch(Throwable $e) { fwrite(STDERR,get_class($e)." ".$e->getMessage()." at ".basename($e->getFile()).":".$e->getLine()."\n");exit(1); }

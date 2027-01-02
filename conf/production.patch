@@ -373,14 +373,18 @@
  
 --- a/application/libraries/Caldav_sync.php
 +++ b/application/libraries/Caldav_sync.php
-@@ -318,6 +318,29 @@
+@@ -318,6 +318,33 @@
       *
       * @return array<string, string> Resource href => iCalendar data.
       */
 +    public function read_busy_only(string $url,string $login,string $password,DateTimeImmutable $from,
 +        DateTimeImmutable $to,DateTimeZone $zone): array
 +    {
-+        $client=$this->get_http_client($url,$login,$password);
++        return $this->readBusyReport($this->get_http_client($url,$login,$password),$from,$to,$zone);
++    }
++
++    private function readBusyReport(Client $client,DateTimeImmutable $from,DateTimeImmutable $to,DateTimeZone $zone): array
++    {
 +        $this->assert_caldav_calendar_collection($client);
 +        $report=$this->fetch_events($client,$from->format('Y-m-d H:i:s'),$to->format('Y-m-d H:i:s'),$zone);
 +        $all=[];

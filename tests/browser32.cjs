@@ -32,9 +32,9 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
    await page.goto(base+'providers');
    assert(!await page.isVisible('#filter-providers .key'));
    await page.locator('#filter-providers .results .provider-row').first().click();
-   await page.click('#edit-provider');await page.click('[href="#working-plan"]');
-   await page.waitForSelector('.working-plan .work-start:enabled');
-   const field=page.locator('.working-plan .work-start:enabled').first();
+   await page.click('[href="#working-plan"]');
+   await page.waitForSelector('.working-plan tr:has(input:checked) .work-start:enabled');
+   const field=page.locator('.working-plan tr:has(input:checked) .work-start:enabled').first();
    assert(!/am|pm/i.test(await field.inputValue()));
    await field.click();
    await page.waitForSelector('body>.flatpickr-calendar.open');

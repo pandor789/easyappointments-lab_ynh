@@ -217,9 +217,20 @@ jobs:
             assert(Ynh_mail::reply()==="rdv@owavi.com");
             try { Ynh_mail::visibleSender("test@example.invalid"); exit(1); } catch(DomainException) {}
             echo "PRODUCTION_SENDER_OK\n";'
-          php index.php console install >/dev/null
+          # Create the previous schema on the exact unmodified upstream archive first.
+          mkdir "$RUNNER_TEMP/previous"
+          unzip -q "$root/release.zip" -d "$RUNNER_TEMP/previous"
+          cp config.php "$RUNNER_TEMP/previous/"
+          (cd "$RUNNER_TEMP/previous" && php index.php console install >/dev/null)
           sql() { docker exec -i -e MYSQL_PWD=fake-password-ci-only "$DB_CONTAINER" mariadb -N -B -u owavirdv owavirdv -e "$1"; }
-          test "$(sql 'SELECT COUNT(*) FROM ea_users')" -gt 0
+          test "$(sql 'SELECT version FROM ea_migrations')" -eq 78
+          before=$(sql 'SELECT COUNT(*) FROM ea_users')
+          test "$before" -gt 0
+          sql "UPDATE ea_settings SET value='regular' WHERE name='time_format'"
+          php index.php console migrate
+          test "$(sql 'SELECT COUNT(*) FROM ea_users')" = "$before"
+          test "$(sql "SELECT value FROM ea_settings WHERE name='time_format'")" = military
+          echo UPGRADE_31_TO_32_OK
           test "$(sql 'SELECT COUNT(*) FROM ea_appointments')" = 0
           test "$(sql 'SELECT COUNT(*) FROM ea_caldav_journal')" = 0
           test "$(sql 'SELECT COUNT(*) FROM ea_rdv_operations WHERE id=1 AND sync=0 AND outlook=0 AND notifications=0')" = 1
