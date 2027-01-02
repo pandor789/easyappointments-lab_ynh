@@ -36,6 +36,22 @@ if (getenv('EA_BOOKING_FIXTURE')==='1') {
     } catch (InvalidArgumentException $e) { assert(str_contains($e->getMessage(),'color')); }
     assert($db->count_all('users')===$before && !$this->customers_model->exists($person));
     assert($db->count_all('consents')===$consents);
+    $db->trans_begin();
+    $valid=$invalid;
+    unset($valid['color']);
+    $consent=array_intersect_key($person,array_flip(['first_name','last_name','email']))+['ip'=>'127.0.0.1'];
+    $created=Booking_commit::reserve($valid,false,fn()=>$id,$person,$consent);
+    assert($created && $this->customers_model->exists($person));
+    assert($db->count_all('consents')===$consents+1);
+    $prior=$this->appointments_model->find($created);
+    $edit=['id'=>$created]+$slot(100,30,$tz)+$valid;
+    assert(Booking_commit::reserve($edit,true,fn()=>$id,$person,null,$prior)===$created);
+    try {
+        Booking_commit::reserve($edit,true,fn()=>$id,$person,null,$prior);
+        assert(false);
+    } catch (RuntimeException $e) { assert($e->getMessage()===lang('requested_hour_is_unavailable')); }
+    $db->trans_rollback();
+    fwrite(STDERR,"PUBLIC_SAVE_EDIT_STALE_REVISION_OK\n");
     setting(['display_terms_and_conditions'=>$terms]);
     fwrite(STDERR,"CUSTOMER_OVERLAP_ZONES_AND_ATOMIC_ROLLBACK_OK\n");
     $db->trans_begin();

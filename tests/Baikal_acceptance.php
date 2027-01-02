@@ -244,12 +244,27 @@ class Baikal_acceptance extends EA_Controller
 
         // Baikal -> EA: change the actual resource through a separate authenticated client.
         $this->move($href, $this->day(3, '13:00:00'), $this->day(3, '13:30:00'));
+        // A separate DAV client moved the resource. Do not remind for the stale local start.
+        require_once APPPATH.'libraries/Free_sms.php';
+        $pid=(int)$this->provider['id'];
+        $sent=[];
+        $send=static function($user,$secret,$message) use (&$sent) { $sent[]=$message; return 200; };
+        Free_sms::save($pid,'12345678','fake-ci-only',60,null,false,true);
+        $trigger=fn($item)=>(new DateTimeImmutable($item['start_datetime'],new DateTimeZone($this->provider['timezone'])))->getTimestamp()-3600;
+        Free_sms::process($trigger($appointment),$send);
+        $this->verify(!$sent,'Stale SMS sent before remote move was imported');
         $this->sync();
         $appointment = $this->appointments_model->find($id);
         $this->verify($appointment['start_datetime'] === $this->day(3, '13:00:00') &&
             $appointment['end_datetime'] === $this->day(3, '13:30:00') &&
             $appointment['id_users_customer'] === $customer['id'], 'Remote move did not preserve the customer appointment.');
         $this->passed('Baikal reschedule updates EA start/end and preserves the customer');
+        Free_sms::process($trigger($appointment),$send);
+        Free_sms::process($trigger($appointment)+20,$send);
+        $this->verify(count($sent)===1 && str_contains($sent[0],'13:00'),'Expected one SMS for the verified new slot');
+        Free_sms::forget($pid);
+        $this->db->delete('rdv_sms_attempts',['provider_id'=>$pid]);
+        $this->passed('REAL_BAIKAL_SMS_MOVE_AND_DEDUP_OK');
 
         $this->load->library('ics_file');
         require_once APPPATH.'libraries/Appointment_letter.php';

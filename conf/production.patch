@@ -2030,7 +2030,7 @@
  
 --- /dev/null
 +++ b/application/libraries/Free_sms.php
-@@ -0,0 +1,261 @@
+@@ -0,0 +1,263 @@
 +<?php defined('BASEPATH') or exit('No direct script access allowed');
 +
 +require_once __DIR__.'/Client_card.php';
@@ -2271,6 +2271,8 @@
 +                        if (!self::local($a)) continue;
 +                        $ts=(new DateTimeImmutable($a['start_datetime'],$zone))->getTimestamp();
 +                        $due=$ts-60*$minutes;
++                        // A booking created after this trigger did not miss a reminder.
++                        if (!empty($a['create_datetime']) && strtotime($a['create_datetime'])>$due) continue;
 +                        if ($due>$now || $due<$now-self::LOOKBACK || $due<$row['activated_at']) continue;
 +                        $key=['provider_id'=>$id,'appointment_id'=>$a['id'],'starts_at'=>$ts,'minutes'=>$minutes];
 +                        if ($db->get_where(self::LOG,$key)->num_rows()) continue;
@@ -4025,7 +4027,7 @@
  <h5><i class="fas fa-<?= $icon ?> text-primary me-2" aria-hidden="true"></i><?= e($name) ?></h5>
 -<small class="fw-semibold <?= $active[$key]?'text-success':'text-muted' ?>"><?= $active[$key]?$t('Configuré','Configured'):$t('Non configuré','Not configured') ?></small>
 +<?php if ($key==='free-sms' && $active[$key]): ?>
-+<small class="fw-semibold text-success"><?= $t('Configuré','Configured') ?> · <?= (int)vars('sms_count') ?> <?= $t('ligne(s) enregistrée(s)','saved line(s)') ?></small>
++<small class="fw-semibold text-success"><?= $t('Configuré','Configured') ?> · <?= (int)vars('sms_count') ?> <?= vars('sms_count')===1?$t('ligne enregistrée','saved line'):$t('lignes enregistrées','saved lines') ?></small>
 +<small class="text-muted"><?= !vars('sms_active')?$t('Rappels désactivés','Reminders off'):
 +    (!vars('sms_running')?$t('Tâche Notifications en pause','Notifications paused'):
 +    $t('Rappels activés','Reminders on').' · '.(int)vars('sms_active').'/'.(int)vars('sms_count')) ?></small>
