@@ -116,7 +116,7 @@
  $config['version'] = '1.6.1'; // This must be changed manually.
  
 -$config['lab_version'] = $config['version'] . '~ynh31';
-+$config['lab_version'] = $config['version'] . '~ynh38';
++$config['lab_version'] = $config['version'] . '~ynh39';
  
  $config['url'] = Config::BASE_URL;
  
@@ -2536,6 +2536,48 @@
  
  <div id="notification" style="display: none;"></div>
  
+--- a/application/views/components/provider_agenda.php
++++ b/application/views/components/provider_agenda.php
+@@ -34,18 +34,6 @@
+     </div>
+     <div id="rdv-feedback" tabindex="-1" role="status" hidden></div>
+     <p id="rdv-status" class="mb-2" role="status"></p>
+-    <?php if ($bulk): ?>
+-    <aside id="rdv-danger" hidden aria-labelledby="rdv-danger-title">
+-        <div><h2 id="rdv-danger-title"><i class="fas fa-triangle-exclamation me-2" aria-hidden="true"></i><?= $t('Zone de danger','Danger zone') ?></h2>
+-            <p><?= $t('Ce bouton ouvre un aperçu pour toutes les pages. Les filtres ne limitent pas la suppression. Les fiches clients, indisponibilités et événements externes sont conservés.',
+-                'Preview all pages, including filtered appointments. Customer records, blocked times and external events are preserved.') ?></p>
+-            <a href="<?= e(site_url('data_maintenance')) ?>#customer-archive"><?= $t('Exporter une sauvegarde','Export a backup') ?></a>
+-            <span aria-hidden="true"> · </span>
+-            <a href="<?= e(site_url('data_maintenance')) ?>#ea-reset"><?= $t('Vider tous les agendas EA','Clear all EA bookings') ?></a>
+-        </div>
+-        <button id="rdv-clear" type="button" class="btn btn-danger btn-lg" disabled><i class="fas fa-trash-can me-2" aria-hidden="true"></i><?= $t('Vider l’agenda','Clear calendar') ?></button>
+-    </aside>
+-    <?php endif; ?>
+     <div id="rdv-results"></div>
+     <nav id="rdv-pages" hidden aria-label="Pagination">
+         <button id="rdv-prev" type="button" class="btn btn-outline-primary"><?= $t('Précédent','Previous') ?></button>
+@@ -53,6 +41,20 @@
+         <button id="rdv-next" type="button" class="btn btn-outline-primary"><?= $t('Suivant','Next') ?></button>
+     </nav>
+     <?php if ($bulk): ?>
++    <details id="rdv-danger" hidden>
++        <summary id="rdv-danger-title"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i><?= $t('Zone de danger','Danger zone') ?></summary>
++        <div class="rdv-danger-body">
++            <div>
++                <p><?= $t('L’aperçu couvre toutes les pages, y compris les rendez-vous masqués par les filtres. Les fiches clients, indisponibilités et événements externes sont conservés.',
++                    'Preview all pages, including filtered appointments. Customer records, blocked times and external events are preserved.') ?></p>
++                <div class="rdv-danger-links">
++                    <a href="<?= e(site_url('data_maintenance')) ?>#customer-archive"><?= $t('Exporter une sauvegarde','Export a backup') ?></a>
++                    <a href="<?= e(site_url('data_maintenance')) ?>#ea-reset"><?= $t('Vider tous les agendas EA','Clear all EA bookings') ?></a>
++                </div>
++            </div>
++            <button id="rdv-clear" type="button" class="btn btn-outline-danger btn-sm" aria-haspopup="dialog" aria-controls="rdv-review" disabled><i class="fas fa-trash-can me-2" aria-hidden="true"></i><?= $t('Vider l’agenda','Clear calendar') ?></button>
++        </div>
++    </details>
+     <dialog id="rdv-review" aria-labelledby="rdv-review-title" aria-describedby="rdv-warning">
+         <h2 id="rdv-review-title"><?= $t('Vider cet agenda ?','Clear this calendar?') ?></h2>
+         <p id="rdv-owner"></p>
 --- a/application/views/components/settings_nav.php
 +++ b/application/views/components/settings_nav.php
 @@ -1,6 +1,6 @@
@@ -3286,7 +3328,7 @@
                          <div><button class="btn btn-outline-danger"><?= $t('Déconnecter', 'Disconnect') ?></button></div>
 --- /dev/null
 +++ b/assets/css/rdv32.css
-@@ -0,0 +1,148 @@
+@@ -0,0 +1,185 @@
 +/* Production 32. Keep input hit areas and tab order intact. */
 +:is(#filter-providers,#filter-admins,#filter-secretaries)>form{display:none!important}
 +.backend-page{--rdv-border:var(--bs-border-color,#dce5ef);font-size:.91rem;line-height:1.42}
@@ -3435,6 +3477,43 @@
 +#calendar .rdv-hint .fc-event-title{color:var(--bs-body-color,#193352)!important;font-size:.73rem;font-weight:600;font-style:normal;line-height:1.2;margin:.12rem .25rem;white-space:normal;overflow-wrap:anywhere}
 +#calendar .fc-daygrid .rdv-hint .fc-event-title,#calendar .fc-multimonth .rdv-hint .fc-event-title{margin-right:1.65rem;overflow:hidden;max-height:2.5em}
 +@media(max-width:600px){#calendar .rdv-hint .fc-event-title{font-size:.68rem;max-height:2.5em;overflow:hidden}}
++
++/* Actions administratives après la pagination de la liste. */
++#rdv-list #rdv-danger[hidden] {display:none!important}
++#rdv-list #rdv-danger:not([hidden]) {
++    display:block; width:fit-content; max-width:100%; margin:1rem auto .5rem;
++    padding:0; border:0; background:transparent;
++}
++#rdv-list #rdv-danger[open]:not([hidden]) {
++    width:100%; max-width:56rem; background:#fffafa; border:1px solid #ecd4d9; border-radius:.75rem;
++}
++#rdv-list #rdv-danger summary {
++    display:flex; align-items:center; justify-content:center; gap:.5rem;
++    width:fit-content; max-width:100%; min-height:40px; margin:auto; padding:.35rem .8rem;
++    font-size:.82rem; font-weight:600; color:#903447; cursor:pointer; border-radius:.55rem; list-style:none;
++}
++#rdv-list #rdv-danger summary::-webkit-details-marker {display:none}
++#rdv-list #rdv-danger summary:hover {background:#fceff1}
++#rdv-list #rdv-danger summary:focus-visible {outline:2px solid #225fb5; outline-offset:2px}
++#rdv-list #rdv-danger summary::after {
++    content:""; width:.48rem; height:.48rem; border:solid currentColor; border-width:0 1.5px 1.5px 0;
++    transform:translateY(-.1rem) rotate(45deg);
++}
++#rdv-list #rdv-danger[open] summary::after {transform:translateY(.1rem) rotate(225deg)}
++#rdv-list #rdv-danger .rdv-danger-body {
++    display:flex; align-items:center; flex-wrap:wrap; gap:.5rem 1rem; padding:.25rem 1rem .75rem; color:#39465b;
++}
++#rdv-list #rdv-danger .rdv-danger-links {display:flex; flex-wrap:wrap; gap:0 1rem}
++#rdv-list #rdv-danger p, #rdv-list #rdv-danger a {font-size:.82rem}
++#rdv-list #rdv-danger a {display:inline-flex; align-items:center; min-height:30px}
++#rdv-list #rdv-danger #rdv-clear {padding:.4rem .8rem; font-size:.85rem; min-height:36px}
++@media (max-width:760px), (pointer:coarse) {
++    #rdv-list #rdv-danger summary, #rdv-list #rdv-danger a, #rdv-list #rdv-danger #rdv-clear {min-height:44px}
++}
++@media (max-width:760px) {
++    #rdv-list #rdv-danger #rdv-clear {width:100%}
++    #rdv-list #rdv-danger .rdv-danger-links {justify-content:center}
++}
 --- a/assets/js/components/appointments_modal.js
 +++ b/assets/js/components/appointments_modal.js
 @@ -224,7 +224,71 @@
@@ -3863,6 +3942,28 @@
      }
  
      document.addEventListener('DOMContentLoaded', initialize);
+--- a/assets/js/pages/provider_agenda.js
++++ b/assets/js/pages/provider_agenda.js
+@@ -172,6 +172,7 @@
+         return url.href;
+     };
+     const showList = requested => {
++        if (el('danger')) el('danger').open = false;
+         provider.value = requested || '';
+         if (!requested && provider.options.length === 2) provider.selectedIndex = 1;
+         grid.hidden = true;
+@@ -222,7 +223,10 @@
+     window.jQuery('#appointments-modal').on('hidden.bs.modal', () => {
+         if (editing && !root.hidden) { editing = false; refresh(); }
+     });
+-    provider.onchange = () => { history.replaceState(null,'',address()); announce(); search.value = ''; period = 'all'; refresh(true); };
++    provider.onchange = () => {
++        if (el('danger')) el('danger').open = false;
++        history.replaceState(null,'',address()); announce(); search.value = ''; period = 'all'; refresh(true);
++    };
+     panelButtons.forEach(b => b.onclick = () => { period = b.dataset.period; refresh(true); });
+     search.oninput = () => { clearTimeout(pending); pending = setTimeout(()=>refresh(true),240); };
+     el('prev').onclick = () => { --page; refresh(); el('heading').focus(); };
 --- a/assets/js/utils/calendar_default_view.js
 +++ b/assets/js/utils/calendar_default_view.js
 @@ -1,5 +1,5 @@

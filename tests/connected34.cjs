@@ -55,6 +55,41 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
   await page.reload();
   assert.equal(await box.locator('textarea').inputValue(),'Congés\nRTT');
   console.log('ADMIN_KEYWORD_PREVIEW_AND_SAVE_OK');
+  const maintenance=[];
+  page.on('request',req=>{
+    const route=new URL(req.url()).pathname.split('/data_maintenance/')[1];
+    if(route) maintenance.push(route);
+  });
+  await page.goto(base+'calendar?view=list');
+  if(!await page.inputValue('#rdv-provider')) await page.selectOption('#rdv-provider',{index:1});
+  await page.waitForSelector('#rdv-results .rdv-row');
+  await page.waitForSelector('#rdv-clear:enabled',{state:'attached'});
+  const footer=page.locator('#rdv-pages + details#rdv-danger'), summary=footer.locator('summary');
+  for(const width of [1440,820,390]){
+    await page.setViewportSize({width,height:840});
+    await summary.waitFor();
+    assert(await footer.evaluate(el=>!el.open && el.offsetHeight<=50 &&
+      el.getBoundingClientRect().top>=document.querySelector('#rdv-results').getBoundingClientRect().bottom));
+    assert(!await page.isVisible('#rdv-clear'));
+    await summary.press('Enter');
+    assert(await page.isVisible('#rdv-clear'));
+    for(const hash of ['customer-archive','ea-reset']) assert(await footer.locator('a[href$="#'+hash+'"]').isVisible());
+    assert(await footer.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1));
+    if(width===1440){
+      await page.click('#rdv-clear');
+      await page.waitForSelector('#rdv-review[open]');
+      assert(await page.isDisabled('#rdv-apply'));
+      await page.click('#rdv-dismiss');
+      await page.waitForSelector('#rdv-review',{state:'hidden'});
+    }
+    await summary.click();
+    assert(!await page.isVisible('#rdv-clear'));
+    console.log('COMPACT_DANGER_FOOTER_OK',width);
+  }
+  await summary.click();
+  await page.selectOption('#rdv-provider','');
+  assert(await footer.evaluate(el=>el.hidden && !el.open));
+  assert.deepEqual(maintenance,['preview']);
   assert.deepEqual(errors,[]);
   console.log('CONNECTED_VIEW_AND_SYNC_BUTTON_OK');
  }catch(e){console.error(e.message.slice(0,400),page.url(),(await page.locator('body').innerText()).slice(0,610));process.exitCode=1}

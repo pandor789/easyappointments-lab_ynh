@@ -272,7 +272,7 @@ jobs:
 
           sql "SELECT version FROM ea_migrations"
           test "$(sql "SELECT version FROM ea_migrations")" -eq 82
-          grep ynh38 application/config/app.php
+          grep ynh39 application/config/app.php
           sed -i '/class Console extends EA_Controller/{n;a\    public function test32(): void { require FCPATH."check32.php"; }
           }' application/controllers/Console.php
           cp "$root/tests/production32.php" check32.php

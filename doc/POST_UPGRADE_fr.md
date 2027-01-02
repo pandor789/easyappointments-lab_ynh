@@ -1,3 +1,7 @@
+## Version 39 · Liste des rendez-vous
+
+Dans Agenda → Liste des rendez-vous, choisissez un organisateur. Sous la pagination, ouvrez « Zone de danger » pour accéder à la sauvegarde et aux options de suppression. Le volet se referme au changement d’organisateur. Les droits, l’aperçu et les confirmations restent identiques. Les filtres de la liste ne limitent pas la suppression.
+
 ## Version 38 · Invitations et affichage Thunderbird
 
 Le réglage standard « Service seul » utilise le même titre dans la pièce jointe, le téléchargement ICS et Baïkal. Le nom de l’agenda reste visible dans le Gestionnaire. Le descriptif ne répète plus le titre. Pour les visioconférences, le lien HTTPS est conservé. Les nouvelles copies Baïkal ne contiennent plus de fiche de contact ni de notes dans la description. Les coordonnées restent consultables dans le Gestionnaire.
