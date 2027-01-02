@@ -53,6 +53,59 @@ $inputs=[
     Outlook_secondary::class=>['https://outlook.office.com/test/other.ics',12],
     Dav_secondary::class=>[json_encode(['https://calendar.example.invalid/dav/cal/','demo','fixture-password']),15],
 ];
+
+$ruleData=['terms'=>['Congés','RTT','[LIBRE]']];
+$matcher=new Calendar_title_rules($ruleData);
+assert($matcher->label('Mes CONGES personnels')==='Congés');
+assert($matcher->label('Mon congéS de mai')==='Congés');
+assert($matcher->label('RTT2')===null && $matcher->label('CONGESSES')===null);
+assert($matcher->label('Repas [libre]')==='[LIBRE]');
+assert($matcher->label('')===null);
+$exact=new Calendar_title_rules($ruleData+['mode'=>'exact']);
+assert($exact->label('conges')==='Congés' && $exact->label('Mes congés')===null);
+foreach (['.*','<script>','%','  ',str_repeat('a',61)] as $bad) {
+    try {new Calendar_title_rules(['terms'=>[$bad]]);throw new LogicException('Invalid rule');}catch(InvalidArgumentException $expected){}
+}
+$iso=$day->format('Ymd');
+$next=$day->modify('+1 day')->format('Ymd');
+$calendar=implode("\r\n",[
+    'BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//CI//EN',
+    'BEGIN:VEVENT','UID:leave','SUMMARY:CONGES PRIVATE_TITLE','DTSTART;VALUE=DATE:'.$iso,
+    'DTEND;VALUE=DATE:'.$next,'RRULE:FREQ=DAILY;COUNT=2','END:VEVENT',
+    'BEGIN:VEVENT','UID:meeting','SUMMARY:Réunion','DESCRIPTION:Congés','CATEGORIES:RTT','LOCATION:[LIBRE]',
+    'DTSTART:'.$iso.'T140000','DTEND:'.$iso.'T150000','END:VEVENT',
+    'BEGIN:VEVENT','UID:blank','DTSTART:'.$iso.'T160000','DTEND:'.$iso.'T170000','END:VEVENT',
+    'BEGIN:VEVENT','UID:ea2-ci-owned','SUMMARY:RTT','DTSTART:'.$iso.'T180000','DTEND:'.$iso.'T190000','END:VEVENT',
+    'END:VCALENDAR','']);
+$readTitle=static fn($url,$a,$b,$z,$rules)=>Ics_busy_source::parse($calendar,$a,$b,$z,$rules);
+$date=$day->format('Y-m-d');
+$until=$day->modify('+2 days')->format('Y-m-d');
+$slot=static fn($h)=>['start_datetime'=>$date." $h:00:00",'end_datetime'=>$date." $h:30:00",'id_users_provider'=>$id];
+foreach ($inputs as $store=>[$url,$hour]) {
+    $store::connect($provider,$url,$readTitle);
+    $version=$store::ruleForm($provider)['version'];
+    assert($store::blocksBooking($provider,$slot(10)));
+    $preview=$store::configureRules($provider,$version,new Calendar_title_rules($ruleData),false,$readTitle);
+    assert(count($preview)===2 && $store::blocksBooking($provider,$slot(10)));
+    assert($store::ruleForm($provider)['policy']['terms']===[]);
+    $store::configureRules($provider,$version,new Calendar_title_rules($ruleData),true,$readTitle);
+    assert(!$store::blocksBooking($provider,$slot(10)) && !$store::blocksBooking($provider,$slot(15)));
+    foreach ([14,16,18] as $at) assert($store::blocksBooking($provider,$slot($at)));
+    assert($store::refresh($provider,true,$readTitle));
+    $display=$store::displayIntervals($provider,$date,$until);
+    assert(count($display['hints'])===2 && count($display['intervals'])===3);
+    assert(!str_contains(json_encode($display),'PRIVATE_TITLE'));
+    $version2=$store::ruleForm($provider)['version'];
+    try {$store::configureRules($provider,$version2,new Calendar_title_rules(),true,static function(){throw new RuntimeException('failed');});
+        throw new LogicException('Failed refresh accepted');} catch(RuntimeException $e){}
+    assert($store::ruleForm($provider)['version']===$version2);
+    $store::configureRules($provider,$version2,new Calendar_title_rules($ruleData+['visible'=>false]),true,$readTitle);
+    assert($store::displayIntervals($provider,$date,$until)['hints']===[] && !$store::blocksBooking($provider,$slot(10)));
+    $store::configureRules($provider,$store::ruleForm($provider)['version'],new Calendar_title_rules(),true,$readTitle);
+    assert($store::blocksBooking($provider,$slot(10)));
+    $store::disconnect($provider);
+}
+fwrite(STDERR,"TITLE_ONLY_OVERLAP_PRIVACY_PREVIEW_AND_THREE_SOURCES_OK\n");
 foreach ($inputs as $store=>[$url,$hour]) {
     $time=$day->setTime($hour,0);
     $reader=static fn()=>[['start_utc'=>gmdate('Y-m-d\\TH:i:s\\Z',$time->getTimestamp()),'end_utc'=>gmdate('Y-m-d\\TH:i:s\\Z',$time->getTimestamp()+1800)]];

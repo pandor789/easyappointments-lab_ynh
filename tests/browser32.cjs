@@ -162,6 +162,12 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
    await page.click('#rdv-health form button');
    await page.waitForSelector('#rdv-health [role="status"]');
    assert.equal(await policy.inputValue(),'120');
+   const rules=page.locator('article[id$="-outlook2"] .rdv-keywords');
+   await rules.locator('summary').click();
+   await rules.locator('textarea').fill('Congés\nRTT');
+   assert(await rules.locator('button[value=preview]').isVisible());
+   assert(await rules.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+   console.log('RULE_FORM_LAYOUT_OK',w);
    assert(await page.evaluate(()=>document.querySelector('#rdv-health').scrollWidth<=innerWidth+1));
    assert(!(await page.innerText('#rdv-health')).includes('expired.ics'));
    scenario('clear');

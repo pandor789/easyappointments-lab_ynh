@@ -116,7 +116,7 @@
  $config['version'] = '1.6.1'; // This must be changed manually.
  
 -$config['lab_version'] = $config['version'] . '~ynh31';
-+$config['lab_version'] = $config['version'] . '~ynh36';
++$config['lab_version'] = $config['version'] . '~ynh37';
  
  $config['url'] = Config::BASE_URL;
  
@@ -272,7 +272,15 @@
              $sync_past_days = $provider['settings']['sync_past_days'];
  
              $sync_future_days = $provider['settings']['sync_future_days'];
-@@ -490,6 +496,7 @@
+@@ -482,6 +488,7 @@
+                     Caldav_journal::ackImport($provider, $CI->unavailabilities_model->find($imported_id), $caldav_event);
+                 }
+ 
++                Main_title_rules::classify($provider,$caldav_events);
+                 if (!$CI->db->trans_status() || !$CI->db->trans_commit()) {
+                     throw new RuntimeException('Could not commit the CalDAV import.');
+                 }
+@@ -490,6 +497,7 @@
                  throw $e;
              }
  
@@ -280,7 +288,7 @@
              $journal_entries = Caldav_journal::entries($provider);
              $review_count = count(array_filter($journal_entries, fn($row) => $row['state'] === 'conflict'));
              $pending_count = count(array_filter($journal_entries, fn($row) => $row['state'] === 'pending'));
-@@ -575,7 +582,13 @@
+@@ -575,7 +583,13 @@
              json_exception(new RuntimeException('CalDAV Sync: ' . $e->getMessage(), $e->getCode(), $e));
          } finally {
              if ($locked) {
@@ -351,7 +359,7 @@
      /**
       * Check whether the provider is already booked for the requested time period.
       *
-@@ -389,18 +412,111 @@
+@@ -389,18 +412,112 @@
  
              $appointment_id = request('appointment_id');
  
@@ -439,8 +447,9 @@
 +                            'message'=>'Baïkal principal · Lecture impossible. Réessayez après rétablissement de la connexion.']);
 +                        return;
 +                    }
++                    $matched=Main_title_rules::matcher($provider);
 +                    foreach ($events as $event) {
-+                        if ($event['id']===$own || $event['status']==='CANCELLED' ||
++                        if ($matched($event)!==null || $event['id']===$own || $event['status']==='CANCELLED' ||
 +                            strcasecmp($event['transparency']??'OPAQUE','TRANSPARENT')===0 ||
 +                            $event['start_datetime'] >= $event['end_datetime']) continue;
 +                        $busy[]=[$event['start_datetime'],$event['end_datetime']];
@@ -475,7 +484,7 @@
          } catch (Throwable $e) {
              json_exception($e);
          }
-@@ -593,6 +709,33 @@
+@@ -593,6 +710,33 @@
          } catch (Throwable $e) {
              json_exception($e);
          }
@@ -511,7 +520,7 @@
      private function check_event_permissions(int $provider_id): void
 --- /dev/null
 +++ b/application/controllers/Calendar_health.php
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,85 @@
 +<?php defined('BASEPATH') or exit('No direct script access allowed');
 +require_once APPPATH.'libraries/Rdv_health.php';
 +
@@ -532,10 +541,17 @@
 +    {
 +        method('get');
 +        $user=session('user_id');
++        $health=Rdv_health::overview();
++        foreach ($health['sources'] as &$source) {
++            $p=$this->providers_model->find($source['id']);
++            $source['form']=$source['slot']==='main' ? Main_title_rules::form($p) :
++                Outlook_calendar_store::SOURCES[$source['slot']]::ruleForm($p);
++        }
++        unset($source);
 +        html_vars(['page_title'=>'Santé des calendriers','active_menu'=>PRIV_SYSTEM_SETTINGS,
 +            'user_display_name'=>$this->accounts->get_user_display_name($user),
 +            'privileges'=>$this->roles_model->get_permissions_by_slug(session('role_slug')),
-+            'health'=>Rdv_health::overview(),'feedback'=>$this->session->flashdata('health_saved')]);
++            'health'=>$health,'review'=>$this->session->flashdata('rules_review'),'feedback'=>$this->session->flashdata('health_saved')]);
 +        script_vars(['user_id'=>$user,'role_slug'=>session('role_slug')]);
 +        $this->load->view('pages/calendar_health');
 +    }
@@ -555,6 +571,39 @@
 +        } catch(Throwable $e) { $code='changed'; }
 +        $this->session->set_flashdata('health_saved',$code);
 +        redirect('calendar_health','location',303);
++    }
++
++    public function keywords(): void
++    {
++        method('post');
++        $id=(int)request('provider_id');
++        $slot=(string)request('slot');
++        $store=Outlook_calendar_store::SOURCES[$slot]??null;
++        $action=request('action');
++        if (!$id || !can_manage_provider($id) || (!$store && $slot!=='main')) show_error('Forbidden',403);
++        if (!in_array($action,['preview','apply'],true)) show_error('Invalid action',422);
++        $provider=$this->providers_model->find($id);
++        $save=$action==='apply';
++        $version=(string)request('version');
++        $key=$id.'-'.$slot;
++        $result=['key'=>$key,'state'=>'invalid'];
++        try {
++            $raw=request('terms');
++            if (!is_string($raw) || strlen($raw)>5000) throw new InvalidArgumentException();
++            $terms=preg_split('/[,;\r\n]+/u',$raw,-1,PREG_SPLIT_NO_EMPTY);
++            if ($terms===false) throw new InvalidArgumentException();
++            $terms=array_filter(array_map('trim',$terms),static fn($term)=>$term!=='');
++            $rules=new Calendar_title_rules(['terms'=>$terms,'mode'=>request('mode'),'visible'=>request('visible')==='1']);
++            $result['state']='unavailable';
++            $result['policy']=$rules->policy;
++            $result['version']=$version;
++            $hits=$store ? $store::configureRules($provider,$version,$rules,$save)
++                : Main_title_rules::configure($provider,$version,$rules,$save);
++            $result['state']=$save?'saved':'preview';
++            $result['summary']=Calendar_title_rules::sample($hits,$provider['timezone']);
++        } catch (Throwable $e) { /* Do not expose private titles or connection details. */ }
++        $this->session->set_flashdata('rules_review',$result);
++        redirect('calendar_health#health-'.$key,'location',303);
 +    }
 +}
 --- a/application/controllers/Console.php
@@ -771,7 +820,7 @@
 +}
 --- /dev/null
 +++ b/application/libraries/Busy_origin.php
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,130 @@
 +<?php defined('BASEPATH') or exit('No direct script access allowed');
 +
 +/** Provider-local busy decisions. Never call an event save/delete or send mail here. */
@@ -847,6 +896,7 @@
 +
 +    public static function released(array $p,array $r): bool
 +    {
++        if (Main_title_rules::projection($p,$r)!==null) return true;
 +        if (empty($r['is_unavailability']) || !str_starts_with($r['rdv_busy_mark']??'','r:') ||
 +            $r['rdv_busy_mark']!=='r:'.self::key($p,$r)) return false;
 +        $entry=self::enabled($p) ? Caldav_journal::row($p,(int)$r['id']) : null;
@@ -879,7 +929,9 @@
 +                $events=$ci->caldav_sync->get_sync_events($p,$r['start_datetime'],$r['end_datetime']);
 +                // Equal times may belong to different UIDs. Prefer an exact match regardless of REPORT order.
 +                $occupied=false;
++                $matched=Main_title_rules::matcher($p);
 +                foreach ($events as $event) {
++                    if ($matched($event)!==null) continue;
 +                    if ($event['status']==='CANCELLED' || strcasecmp($event['transparency']??'OPAQUE','TRANSPARENT')===0 ||
 +                        $event['start_datetime'] >= $r['end_datetime'] || $event['end_datetime'] <= $r['start_datetime'] ||
 +                        $event['start_datetime'] >= $event['end_datetime']) continue;
@@ -901,16 +953,33 @@
 +}
 --- a/application/libraries/Caldav_journal.php
 +++ b/application/libraries/Caldav_journal.php
-@@ -7,6 +7,8 @@
-  */
+@@ -8,6 +8,8 @@
  require_once APPPATH . 'libraries/Appointment_notification_outbox.php';
  require_once APPPATH . 'libraries/Outlook_calendar_store.php';
-+
-+require_once APPPATH . 'libraries/Busy_origin.php';
  
++require_once APPPATH . 'libraries/Busy_origin.php';
++
  class Caldav_journal
  {
-@@ -612,6 +614,8 @@
+     private static int $lockDepth = 0;
+@@ -30,6 +32,7 @@
+         if ((int) ($row['acquired'] ?? 0) !== 1) {
+             throw new RuntimeException('Calendar synchronization is busy; please retry.');
+         }
++        Main_title_rules::reset();
+         self::$lockDepth = 1;
+     }
+ 
+@@ -535,6 +538,8 @@
+      */
+     public static function detachProjections(array $provider): void
+     {
++        if (!self::db()->delete('rdv_main_rules',['provider_id'=>(int)$provider['id']])) throw new RuntimeException('Rule reset failed.');
++        Main_title_rules::reset();
+         $db = self::db();
+         $providerId = (int) $provider['id'];
+         foreach (self::entries($provider) as $state) {
+@@ -612,6 +617,8 @@
      public static function ackImport(array $provider, array $local, array $reported): void
      {
          if (str_contains($reported['id'], '-RECURRENCE-')) {
@@ -919,7 +988,7 @@
              return;
          }
          $revision = get_instance()->caldav_sync->get_event_revision($provider, $reported['id']);
-@@ -641,6 +645,17 @@
+@@ -641,6 +648,17 @@
          foreach (self::entries($provider) as $row) {
              if ($row['state'] === 'pending' || ($row['state'] === 'conflict' &&
                  !self::scoped($row))) {
@@ -937,6 +1006,17 @@
                  return true; // Transport failure/unknown interval: fail closed.
              }
          }
+@@ -688,8 +706,9 @@
+         $CI = get_instance();
+         $CI->load->library('caldav_sync');
+         $events = $CI->caldav_sync->get_sync_events($provider, $local['start_datetime'], $local['end_datetime']);
++        $exception=Main_title_rules::matcher($provider);
+         foreach ($events as $event) {
+-            if ($event['id'] === $ownUid || $event['status'] === 'CANCELLED' ||
++            if ($exception($event)!==null || $event['id'] === $ownUid || $event['status'] === 'CANCELLED' ||
+                 strcasecmp($event['transparency'] ?? 'OPAQUE', 'TRANSPARENT') === 0) {
+                 continue;
+             }
 --- a/application/libraries/Caldav_sync.php
 +++ b/application/libraries/Caldav_sync.php
 @@ -318,6 +318,33 @@
@@ -944,18 +1024,18 @@
       * @return array<string, string> Resource href => iCalendar data.
       */
 +    public function read_busy_only(string $url,string $login,string $password,DateTimeImmutable $from,
-+        DateTimeImmutable $to,DateTimeZone $zone): array
++        DateTimeImmutable $to,DateTimeZone $zone,?Calendar_title_rules $rules=null): array
 +    {
-+        return $this->readBusyReport($this->get_http_client($url,$login,$password),$from,$to,$zone);
++        return $this->readBusyReport($this->get_http_client($url,$login,$password),$from,$to,$zone,$rules);
 +    }
 +
-+    private function readBusyReport(Client $client,DateTimeImmutable $from,DateTimeImmutable $to,DateTimeZone $zone): array
++    private function readBusyReport(Client $client,DateTimeImmutable $from,DateTimeImmutable $to,DateTimeZone $zone,?Calendar_title_rules $rules=null): array
 +    {
 +        $this->assert_caldav_calendar_collection($client);
 +        $report=$this->fetch_events($client,$from->format('Y-m-d H:i:s'),$to->format('Y-m-d H:i:s'),$zone);
 +        $all=[];
 +        foreach ($this->read_calendar_report($report) as $ics) {
-+            foreach (Ics_busy_source::parse($ics,$from,$to,$zone) as $interval) {
++            foreach (Ics_busy_source::parse($ics,$from,$to,$zone,$rules) as $interval) {
 +                $all[]=$interval;
 +                if (count($all)>10000) throw new RuntimeException('Too many calendar intervals.');
 +            }
@@ -1024,7 +1104,7 @@
  
 --- a/application/libraries/Calendar_layers.php
 +++ b/application/libraries/Calendar_layers.php
-@@ -22,6 +22,8 @@
+@@ -22,10 +22,13 @@
      /** Attach scoped source provenance to the calendar response without a remote read. */
      public static function decorate(array $response, array $providers, string $from, string $to): array
      {
@@ -1033,7 +1113,25 @@
          $byId = [];
          $entries = [];
          $status = [];
-@@ -55,7 +57,21 @@
+         $outlook = [];
++        $hints=[];
+         $identities = [];
+         foreach ($providers as $provider) {
+             $id = (int) $provider['id'];
+@@ -48,6 +51,12 @@
+             }
+             $name = trim($provider['first_name'] . ' ' . $provider['last_name']);
+             $snapshot = Outlook_calendar_store::displayIntervals($provider, $from, $to);
++            $addHints=static function ($snapshot,$layer,$label) use (&$hints,$id,$name) {
++                foreach ($snapshot['hints']??[] as $item) {
++                    $hints[]=$item+['layer'=>$layer,'provider_id'=>$id,'provider_name'=>$name,'source_label'=>$label];
++                }
++            };
++            $addHints($snapshot,'outlook',Calendar_identity::label('outlook',$identity['outlook_name']));
+             foreach ($snapshot['intervals'] as $interval) {
+                 $outlook[] = [
+                     'provider_id' => $id, 'provider_name' => $name, 'source_label' => Calendar_identity::label('outlook', $identity['outlook_name']),
+@@ -55,7 +64,22 @@
                      'timezone' => $provider['timezone'],
                  ];
              }
@@ -1043,6 +1141,7 @@
 +                $part=$store::displayIntervals($provider,$from,$to);
 +                if ($part['state']==='disabled') continue;
 +                $label=$store::name($provider);
++                $addHints($part,$key,$label);
 +                $extra[$key]=['name'=>$label,'state'=>$part['state'],'last_success'=>$part['last_success']];
 +                foreach ($part['intervals'] as $interval) {
 +                    $outlook[]=['layer'=>$key,'provider_id'=>$id,'provider_name'=>$name,'source_label'=>$label,
@@ -1056,7 +1155,7 @@
                  'identity' => $identity, 'baikal_enabled' => $enabled, 'baikal_last_success' => $last, 'baikal_conflicts' => $conflicts,
                  'outlook_state' => $snapshot['state'], 'outlook_last_success' => $snapshot['last_success']];
          }
-@@ -64,8 +80,9 @@
+@@ -64,39 +88,44 @@
          // Never annotate an accidental/out-of-scope record with another provider's data.
          foreach ($response['appointments'] as &$row) {
              $id = (int) $row['id_users_provider'];
@@ -1067,7 +1166,11 @@
              $row['calendar_title'] = Calendar_identity::appointmentTitle($prefs, $row['service'] ?? [], $row['customer'] ?? []);
              $row['calendar_source_label'] = Calendar_identity::label('ea', $prefs['ea_name']);
              $row['baikal_source_label'] = Calendar_identity::label('baikal', $prefs['baikal_name']);
-@@ -76,22 +93,18 @@
+             $row['baikal_mirror'] = self::isKnownMirror($row, $entries[$id][(int) $row['id']] ?? null);
+         }
+         unset($row);
+-        foreach ($response['unavailabilities'] as &$row) {
++        foreach ($response['unavailabilities'] as $index=>&$row) {
              $id = (int) $row['id_users_provider'];
              $provider = $byId[$id] ?? null;
              $entry = $entries[$id][(int) $row['id']] ?? null;
@@ -1082,10 +1185,18 @@
 -                // Older and unverified mappings are not editable local blocks.
 -                $row['calendar_source'] = 'external_unknown';
 +            $row['calendar_source']=$provider ? Busy_origin::source($provider,$row,$entry) : 'external_unknown';
-+            if ($provider && $row['calendar_source']==='external_unknown') {
-+                $row=array_replace($row,Busy_origin::controls($provider,$row,$entry));
++            if ($provider && $row['calendar_source']==='baikal' && ($hint=Main_title_rules::projection($provider,$row))) {
++                if ($hint['visible']) $hints[]=['layer'=>'baikal','label'=>$hint['label'],'provider_id'=>$id,
++                    'provider_name'=>trim($provider['first_name'].' '.$provider['last_name']),
++                    'source_label'=>Calendar_identity::label('baikal',$identities[$id]['baikal_name']),
++                    'start_datetime'=>$row['start_datetime'],'end_datetime'=>$row['end_datetime']];
++                unset($response['unavailabilities'][$index]);
++                continue;
              }
 -            $prefs = $identities[$id] ?? ['ea_name' => 'Easy!Appointments', 'baikal_name' => 'Baïkal'];
++            if ($provider && $row['calendar_source']==='external_unknown') {
++                $row=array_replace($row,Busy_origin::controls($provider,$row,$entry));
++            }
 +            unset($row['rdv_busy_mark']);
 +            $prefs = $identities[$id] ?? ['ea_name' => '!GestionnaireRDV!', 'baikal_name' => 'Caldav_Baïkal'];
              $row['calendar_source_label'] = match ($row['calendar_source']) {
@@ -1098,6 +1209,13 @@
              };
          }
          unset($row);
+-        $response['unavailabilities'] = Calendar_privacy::maskRows($response['unavailabilities']);
+-        $response['calendar_layers'] = ['providers' => $status, 'outlook_busy' => $outlook];
++        $response['unavailabilities'] = Calendar_privacy::maskRows(array_values($response['unavailabilities']));
++        $response['calendar_layers'] = ['providers' => $status, 'outlook_busy' => $outlook,'nonblocking'=>$hints];
+         return $response;
+     }
+ }
 --- a/application/libraries/Calendar_privacy.php
 +++ b/application/libraries/Calendar_privacy.php
 @@ -27,7 +27,11 @@
@@ -1167,7 +1285,7 @@
              ++$counts[$kind];
              $verifiedLink = $mapping && $mapping['state'] === 'clean' &&
                  in_array($mapping['ownership'], ['owned', 'projection'], true) &&
-@@ -114,7 +134,7 @@
+@@ -114,11 +134,12 @@
                  $mapping['uid'] === $row['id_caldav_calendar'] &&
                  hash_equals($mapping['local_hash'], Caldav_journal::localHash($row));
              $records[] = ['kind' => $kind, 'id' => (int) $row['id'],
@@ -1175,8 +1293,14 @@
 +                'uid' => $verifiedLink ? $mapping['uid'] : ($kind==='projection' ? $row['id_caldav_calendar'] : null),
                  'start' => $row['start_datetime'], 'end' => $row['end_datetime']];
          }
++        $matched=$enabled ? Main_title_rules::matcher($provider) : static fn($e)=>null;
          foreach ($remote as $event) {
-@@ -131,7 +151,7 @@
+-            if ($event['status'] === 'CANCELLED' || $event['transparency'] === 'TRANSPARENT' ||
++            if ($matched($event)!==null || $event['status'] === 'CANCELLED' || $event['transparency'] === 'TRANSPARENT' ||
+                 $event['end_datetime'] <= $event['start_datetime']) {
+                 ++$counts['baikal_free_or_cancelled'];
+                 continue;
+@@ -131,7 +152,7 @@
              $records[] = ['kind' => 'outlook', 'id' => null, 'uid' => null,
                  'start' => $interval['start_datetime'], 'end' => $interval['end_datetime']];
          }
@@ -1185,7 +1309,7 @@
              'baikal' => $remoteState, 'outlook' => $outlookState, 'counts' => $counts, 'held' => $held,
              'notifications' => self::notificationStatus($provider)] + self::compare($records);
      }
-@@ -183,7 +203,7 @@
+@@ -183,7 +204,7 @@
                      !empty($a['uid']) && $a['uid'] === $r['uid'] && ($uidCounts[$a['uid']] ?? 0) === 1;
                  if ($mirror) {
                      $add('expected_mirror', $a, $r);
@@ -1194,6 +1318,240 @@
                      if ($a['kind'] !== $r['kind']) $add('outlook_overlap', $a, $r);
                  } elseif ($exact) {
                      $add('same_slot', $a, $r);
+--- /dev/null
++++ b/application/libraries/Calendar_title_rules.php
+@@ -0,0 +1,185 @@
++<?php defined('BASEPATH') or exit('No direct script access allowed');
++
++/** A policy applies to one connection. Titles exist only during the read. */
++final class Calendar_title_rules
++{
++    private array $patterns=[];
++    private array $matches=[];
++    public readonly array $policy;
++
++    public function __construct(array $policy=[])
++    {
++        $mode=$policy['mode']??'word';
++        if (!in_array($mode,['word','exact'],true)) throw new InvalidArgumentException();
++        $terms=[];
++        foreach ($policy['terms']??[] as $term) {
++            if (!is_string($term) || !preg_match('/^[\pL\pN\pM \[\]_.+’\x27-]{1,60}$/uD',$term)) throw new InvalidArgumentException();
++            $term=trim($term);
++            $key=self::fold($term);
++            if (!preg_match('/[\pL\pN]/u',$key)) throw new InvalidArgumentException();
++            if (isset($this->patterns[$key])) continue;
++            $escaped=preg_quote($key,'~');
++            $pattern=$mode==='exact'?'^'.$escaped.'$':'(?<![\pL\pN])'.$escaped.'(?![\pL\pN])';
++            $this->patterns[$key]=['~'.$pattern.'~uD',$term];
++            $terms[]=$term;
++            if (count($terms)>20) throw new InvalidArgumentException();
++        }
++        $this->policy=['mode'=>$mode,'terms'=>$terms,'visible'=>(bool)($policy['visible']??true)];
++    }
++
++    public static function decode(?string $raw): self
++    {
++        return new self($raw ? json_decode($raw,true,8,JSON_THROW_ON_ERROR) : []);
++    }
++
++    private static function fold(string $value): string
++    {
++        $value=mb_strtolower($value,'UTF-8');
++        $value=strtr($value,['à'=>'a','á'=>'a','â'=>'a','ä'=>'a','ã'=>'a','å'=>'a','æ'=>'ae','ç'=>'c',
++            'é'=>'e','è'=>'e','ê'=>'e','ë'=>'e','í'=>'i','ì'=>'i','î'=>'i','ï'=>'i','ñ'=>'n',
++            'ó'=>'o','ò'=>'o','ô'=>'o','ö'=>'o','õ'=>'o','œ'=>'oe','ú'=>'u','ù'=>'u','û'=>'u','ü'=>'u',
++            'ÿ'=>'y','ý'=>'y','’'=>"'"]);
++        return trim(preg_replace('/\s+/u',' ',preg_replace('/\p{Mn}+/u','',$value)));
++    }
++
++    public function label(string $title): ?string
++    {
++        if (!$this->patterns || $title==='' || strlen($title)>4096) return null;
++        $value=self::fold($title);
++        foreach ($this->patterns as [$pattern,$term]) {
++            if (preg_match($pattern,$value)===1) return $term;
++        }
++        return null;
++    }
++
++    public function capture(string $title,int $a,int $b): bool
++    {
++        $label=$this->label($title);
++        if ($label===null) return false;
++        if (count($this->matches)>=10000) throw new RuntimeException('Too many calendar exceptions.');
++        $this->matches[]=['start'=>$a,'end'=>$b,'label'=>$label];
++        return true;
++    }
++
++    public function matches(): array { return $this->matches; }
++
++    /** Preview contains only occurrence times and administrator-defined labels. */
++    public static function sample(array $hits, string $tz): array
++    {
++        $zone=new DateTimeZone($tz);
++        $items=array_values($hits);
++        usort($items,static fn($a,$b)=>[$a['end']<=time(),$a['start']]<=>[$b['end']<=time(),$b['start']]);
++        return ['count'=>count($items),'items'=>array_map(static function ($i) use ($zone) {
++            $fmt=static fn($t)=>(new DateTimeImmutable('@'.$t))->setTimezone($zone)->format('d/m/Y H:i');
++            return $i['label'].' · '.$fmt($i['start']).' – '.$fmt($i['end']);
++        },array_slice($items,0,5))];
++    }
++}
++
++/** Main CalDAV keeps its regular projections, including ETags. An exception is
++ * valid only for a verified projection of that exact UID, interval and source. */
++final class Main_title_rules
++{
++    private static array $cache=[];
++    public static function reset(): void { self::$cache=[]; }
++
++    private static function current(array $p): array
++    {
++        $source=Caldav_journal::source($p['settings']);
++        $id=(int)$p['id'];
++        $key=$id.':'.$source.':'.$p['timezone'];
++        if (!isset(self::$cache[$key])) {
++            $row=get_instance()->db->get_where('rdv_main_rules',['provider_id'=>$id,'source_key'=>$source])->row_array();
++            $rules=Calendar_title_rules::decode($row['title_policy']??null);
++            $hits=($row['timezone']??null)===$p['timezone'] ? json_decode($row['title_matches']??'[]',true,8,JSON_THROW_ON_ERROR) : [];
++            self::$cache[$key]=['rules'=>$rules,'hits'=>$hits,'version'=>hash('sha256',$key.json_encode($rules->policy))];
++        }
++        return self::$cache[$key];
++    }
++
++    public static function form(array $p): array
++    {
++        $current=self::current($p);
++        return ['policy'=>$current['rules']->policy,'version'=>$current['version'],'count'=>count($current['hits'])];
++    }
++
++    private static function fingerprint(string $uid,string $start,string $end): string
++    {
++        return hash('sha256',json_encode([$uid,$start,$end],JSON_THROW_ON_ERROR));
++    }
++
++    /** Never classify a mirrored local booking or an unresolved journal item as optional. */
++    public static function matcher(array $p,?Calendar_title_rules $rules=null): Closure
++    {
++        $rules??=self::current($p)['rules'];
++        if (!$rules->policy['terms']) return static fn($e)=>null;
++        $protected=[];
++        foreach (Caldav_journal::entries($p) as $entry) {
++            if ($entry['record_kind']!=='projection' || $entry['state']!=='clean' ||
++                !in_array($entry['ownership'],['legacy','projection'],true)) $protected[$entry['uid']]=true;
++        }
++        return static function ($event) use ($protected,$rules) {
++            $uid=$event['id']??'';
++            if (!$uid || isset($protected[$uid]) || preg_match('/^ea(?:2)?-/i',$uid) ||
++                ($event['status']??'')==='CANCELLED' || strtoupper($event['transparency']??'')==='TRANSPARENT') return null;
++            return $rules->label((string)($event['summary']??''));
++        };
++    }
++
++    public static function projection(array $p,array $r): ?array
++    {
++        if (empty($p['settings']['caldav_sync']) || empty($r['is_unavailability']) || !empty($r['id_services']) ||
++            !empty($r['id_users_customer']) || empty($r['id_caldav_calendar']) || !empty($r['id_google_calendar']) ||
++            (int)$r['id_users_provider']!==(int)$p['id']) return null;
++        $current=self::current($p);
++        $hit=$current['hits'][self::fingerprint($r['id_caldav_calendar'],$r['start_datetime'],$r['end_datetime'])]??null;
++        if (!$hit) return null;
++        $entry=Caldav_journal::row($p,(int)$r['id']);
++        if (Busy_origin::source($p,$r,$entry)!=='baikal' ||
++            ($entry && ($entry['state']!=='clean' || $entry['record_kind']!=='projection' ||
++             !hash_equals((string)$entry['local_hash'],Caldav_journal::localHash($r))))) return null;
++        return ['label'=>$hit['label'],'visible'=>$current['rules']->policy['visible']];
++    }
++
++    public static function classify(array $p, array $events, ?Calendar_title_rules $rules=null, bool $save=true): array
++    {
++        $rules??=self::current($p)['rules'];
++        if (!$rules->policy['terms'] && !self::current($p)['rules']->policy['terms']) return [];
++        $match=self::matcher($p,$rules);
++        $zone=new DateTimeZone($p['timezone']);
++        $hits=[];
++        foreach ($events as $event) {
++            $label=$match($event);
++            if ($label===null || $event['start_datetime'] >= $event['end_datetime']) continue;
++            $key=self::fingerprint($event['id'],$event['start_datetime'],$event['end_datetime']);
++            $hits[$key]=['label'=>$label,'start'=>(new DateTimeImmutable($event['start_datetime'],$zone))->getTimestamp(),
++                'end'=>(new DateTimeImmutable($event['end_datetime'],$zone))->getTimestamp()];
++        }
++        if ($save) {
++            if (!get_instance()->db->replace('rdv_main_rules',['provider_id'=>(int)$p['id'],
++                'source_key'=>Caldav_journal::source($p['settings']),'timezone'=>$p['timezone'],
++                'title_policy'=>json_encode($rules->policy,JSON_THROW_ON_ERROR),'title_matches'=>json_encode($hits,JSON_THROW_ON_ERROR)]))
++                throw new RuntimeException('Rule update failed.');
++            self::reset();
++        }
++        return $hits;
++    }
++
++    public static function configure(array $p,string $version,Calendar_title_rules $rules,bool $save): array
++    {
++        $ci=get_instance();
++        $ci->load->library('caldav_sync');
++        $settings=$p['settings'];
++        if (empty($settings['caldav_sync']) || self::form($p)['version']!==$version) throw new RuntimeException('Changed source.');
++        $today=new DateTimeImmutable('today',new DateTimeZone($p['timezone']));
++        $events=$ci->caldav_sync->get_sync_events($p,
++            $today->modify('-'.(int)$settings['sync_past_days'].' days')->format('Y-m-d H:i:s'),
++            $today->modify('+'.(1+(int)$settings['sync_future_days']).' days')->format('Y-m-d H:i:s'));
++        Caldav_journal::lock();
++        try {
++            $fresh=$ci->providers_model->find($p['id']);
++            if (empty($fresh['settings']['caldav_sync']) || self::form($fresh)['version']!==$version) throw new RuntimeException('Changed source.');
++            return self::classify($fresh,$events,$rules,$save);
++        } finally { Caldav_journal::unlock(); }
++    }
++}
+--- a/application/libraries/Ics_busy_source.php
++++ b/application/libraries/Ics_busy_source.php
+@@ -1,5 +1,6 @@
+ <?php defined('BASEPATH') or exit('No direct script access allowed');
+ 
++require_once APPPATH.'libraries/Calendar_title_rules.php';
+ use Sabre\VObject\Component\VCalendar;
+ use Sabre\VObject\Reader;
+ 
+@@ -48,7 +49,7 @@
+      * resolution. A failed, oversized, partial or non-200 request is never
+      * interpreted as an empty calendar. URL details never leave this method.
+      */
+-    public function read(string $url, DateTimeImmutable $start, DateTimeImmutable $end, DateTimeZone $zone): array
++    public function read(string $url, DateTimeImmutable $start, DateTimeImmutable $end, DateTimeZone $zone, ?Calendar_title_rules $rules=null): array
+     {
+         self::assertWindow($start, $end);
+         $host = self::validateUrl($url);
+@@ -100,7 +101,7 @@
+             curl_close($handle);
+         }
+ 
+-        return self::parse($body, $start, $end, $zone);
++        return self::parse($body, $start, $end, $zone, $rules);
+     }
+ 
+     private static function assertWindow(DateTimeImmutable $start, DateTimeImmutable $end): void
+@@ -118,7 +119,7 @@
+      *
+      * Fail on unsupported or ambiguous input rather than opening slots.
+      */
+-    public static function parse(string $ics, DateTimeImmutable $start, DateTimeImmutable $end, DateTimeZone $zone): array
++    public static function parse(string $ics, DateTimeImmutable $start, DateTimeImmutable $end, DateTimeZone $zone, ?Calendar_title_rules $rules=null): array
+     {
+         self::assertWindow($start, $end);
+         if (strlen($ics) > self::MAX_BYTES) {
+@@ -205,6 +206,9 @@
+                 $a = max($begin->getTimestamp(), $start->getTimestamp());
+                 $b = min($finish->getTimestamp(), $end->getTimestamp());
+                 if ($b > $a) {
++                    // Classify individual occurrences before overlapping busy ranges are merged.
++                    if ($rules && !preg_match('/^ea(?:2)?-/i',(string)$event->UID) &&
++                        $rules->capture((string)($event->SUMMARY??''),$a,$b)) continue;
+                     $intervals[] = [$a, $b];
+                 }
+             }
 --- a/application/libraries/Outlook_calendar_store.php
 +++ b/application/libraries/Outlook_calendar_store.php
 @@ -4,13 +4,41 @@
@@ -1295,7 +1653,7 @@
          if (!$ok) {
              throw new RuntimeException('Calendar snapshot could not be saved.');
          }
-@@ -86,18 +114,32 @@
+@@ -86,18 +114,33 @@
  
      private static function window(array $provider): array
      {
@@ -1305,10 +1663,13 @@
      }
  
      /** Reader injection is for offline CLI fixtures only; web actions cannot supply one. */
-     private static function snapshot(array $provider, string $url, ?callable $reader): array
-     {
+-    private static function snapshot(array $provider, string $url, ?callable $reader): array
+-    {
 -        [$from, $to] = self::window($provider);
 -        Ics_busy_source::validateUrl($url);
++    private static function snapshot(array $provider, string $url, ?callable $reader, ?Calendar_title_rules $rules=null): array
++    {
++        $rules??=new Calendar_title_rules();
 +        [$from, $to] = static::window($provider);
 +        if (static::class === Dav_secondary::class) {
 +            [$endpoint,$login,$password]=json_decode($url,true,8,JSON_THROW_ON_ERROR);
@@ -1320,7 +1681,7 @@
 +            if ($reader===null) {
 +                $CI=get_instance();
 +                $CI->load->library('caldav_sync');
-+                $reader=static fn($ignored,$a,$b,$zone) => $CI->caldav_sync->read_busy_only($endpoint,$login,$password,$a,$b,$zone);
++                $reader=static fn($ignored,$a,$b,$zone) => $CI->caldav_sync->read_busy_only($endpoint,$login,$password,$a,$b,$zone,$rules);
 +            }
 +        } else {
 +            Ics_busy_source::validateUrl($url);
@@ -1328,12 +1689,12 @@
          $intervals = $reader
 -            ? $reader($url, $from, $to, self::zone($provider))
 -            : (new Ics_busy_source())->read($url, $from, $to, self::zone($provider));
-+            ? $reader($url, $from, $to, static::zone($provider))
-+            : (new Ics_busy_source())->read($url, $from, $to, static::zone($provider));
++            ? $reader($url, $from, $to, static::zone($provider),$rules)
++            : (new Ics_busy_source())->read($url, $from, $to, static::zone($provider),$rules);
          // The parser promises ordered, clipped, merged UTC intervals. Do not
          // persist or use a response that does not satisfy this contract.
          if (!is_array($intervals) || count($intervals) > 10000) {
-@@ -108,8 +150,8 @@
+@@ -108,8 +151,8 @@
              if (array_keys($interval) !== ['start_utc', 'end_utc']) {
                  throw new RuntimeException('Invalid calendar snapshot.');
              }
@@ -1344,16 +1705,19 @@
              if ($a <= $previous || $a >= $b || $a < $from->getTimestamp() || $b > $to->getTimestamp() ||
                  gmdate('Y-m-d\TH:i:s\Z', $a) !== $interval['start_utc'] ||
                  gmdate('Y-m-d\TH:i:s\Z', $b) !== $interval['end_utc']) {
-@@ -118,7 +160,7 @@
+@@ -118,8 +161,10 @@
              $previous = $b;
          }
          return [
 -            'timezone' => $provider['timezone'], 'covered_start' => self::utc($from), 'covered_end' => self::utc($to),
 +            'timezone' => $provider['timezone'], 'covered_start' => static::utc($from), 'covered_end' => static::utc($to),
              'intervals' => json_encode($intervals, JSON_THROW_ON_ERROR),
++            'title_policy'=>json_encode($rules->policy,JSON_THROW_ON_ERROR),
++            'title_matches'=>json_encode($rules->matches(),JSON_THROW_ON_ERROR),
              'last_success' => gmdate('Y-m-d H:i:s'), 'last_error' => null, 'attempt_token' => null,
          ];
-@@ -131,16 +173,19 @@
+     }
+@@ -131,16 +176,19 @@
              throw new RuntimeException('Test reader is CLI only.');
          }
          $id = (int) $provider['id'];
@@ -1378,7 +1742,7 @@
                  'encrypted_url' => $encrypted, 'generation' => bin2hex(random_bytes(16)),
                  'last_attempt' => gmdate('Y-m-d H:i:s'),
              ], $current === null);
-@@ -161,23 +206,23 @@
+@@ -161,23 +209,23 @@
          $id = (int) $provider['id'];
          Caldav_journal::lock();
          try {
@@ -1404,11 +1768,11 @@
  
          try {
 -            $snapshot = self::snapshot($provider, self::open($row['encrypted_url'], $id), $reader);
-+            $snapshot = static::snapshot($provider, static::open($row['encrypted_url'], $id), $reader);
++            $snapshot = static::snapshot($provider, static::open($row['encrypted_url'], $id), $reader, Calendar_title_rules::decode($row['title_policy']??null));
          } catch (Throwable $e) {
              // No raw transport error, link, calendar bytes or event details in logs.
              $snapshot = ['last_error' => 'refresh_failed', 'attempt_token' => null];
-@@ -185,11 +230,12 @@
+@@ -185,22 +233,59 @@
  
          Caldav_journal::lock();
          try {
@@ -1423,7 +1787,46 @@
              return $snapshot['last_error'] === null;
          } finally {
              Caldav_journal::unlock();
-@@ -200,7 +246,7 @@
+         }
+     }
+ 
++    private static function ruleVersion(array $row): string
++    {
++        return hash('sha256',static::TABLE.'|'.$row['generation'].'|'.($row['title_policy']??''));
++    }
++
++    /** Settings are sent only to the authorized settings page. */
++    public static function ruleForm(array $p): array
++    {
++        $row=static::row((int)$p['id']);
++        if (!$row) throw new RuntimeException('Calendar disconnected.');
++        return ['version'=>self::ruleVersion($row),'policy'=>Calendar_title_rules::decode($row['title_policy']??null)->policy,
++            'count'=>count(json_decode($row['title_matches']??'[]',true,8,JSON_THROW_ON_ERROR))];
++    }
++
++    /** Replace policy and reclassified snapshot together, or keep both unchanged. */
++    public static function configureRules(array $p,string $version,Calendar_title_rules $rules,bool $save,?callable $reader=null): array
++    {
++        if ($reader!==null && !is_cli()) throw new RuntimeException('CLI only.');
++        $id=(int)$p['id'];
++        $row=static::row($id);
++        if (!$row || $version!==self::ruleVersion($row)) throw new RuntimeException('Source changed.');
++        $snapshot=static::snapshot($p,static::open($row['encrypted_url'],$id),$reader,$rules);
++        if ($save) {
++            Caldav_journal::lock();
++            try {
++                $current=static::row($id);
++                $fresh=get_instance()->providers_model->find($id);
++                if (!$current || self::ruleVersion($current)!==$version || $fresh['timezone']!==$p['timezone'] ||
++                    $current['last_attempt']!==$row['last_attempt'] || $current['last_success']!==$row['last_success'] ||
++                    $current['attempt_token']!==$row['attempt_token']) throw new RuntimeException('Source changed.');
++                static::write($id,$snapshot+['last_attempt'=>gmdate('Y-m-d H:i:s'),'read_failures'=>0]);
++            } finally { Caldav_journal::unlock(); }
++        }
++        return $rules->matches();
++    }
++
+     public static function disconnect(array $provider): void
      {
          Caldav_journal::lock();
          try {
@@ -1432,7 +1835,7 @@
                  throw new RuntimeException('Calendar source could not be disconnected.');
              }
          } finally {
-@@ -208,17 +254,25 @@
+@@ -208,17 +293,25 @@
          }
      }
  
@@ -1462,7 +1865,7 @@
          return Calendar_identity::preferences($provider, $row['generation'] ?? null)['outlook_name'];
      }
  
-@@ -226,8 +280,12 @@
+@@ -226,8 +319,12 @@
      {
          Caldav_journal::lock();
          try {
@@ -1476,7 +1879,7 @@
              Calendar_identity::saveOutlook((int) $provider['id'], $row['generation'], $name);
          } finally { Caldav_journal::unlock(); }
      }
-@@ -235,13 +293,15 @@
+@@ -235,13 +332,15 @@
      /** Safe status for administration; no URL, raw snapshot or event content. */
      public static function status(array $provider): array
      {
@@ -1495,7 +1898,7 @@
              'last_success' => $row['last_success'], 'last_attempt' => $row['last_attempt'],
              'covered_start' => $row['covered_start'], 'covered_end' => $row['covered_end'],
              'last_error' => $row['last_error'], 'interval_count' => count(json_decode($row['intervals'] ?? '[]', true) ?? []),
-@@ -254,15 +314,26 @@
+@@ -254,15 +353,26 @@
       */
      public static function dayIntervals(array $provider, string $date): ?array
      {
@@ -1525,7 +1928,7 @@
          } catch (Throwable $e) {
              return null;
          }
-@@ -271,22 +342,22 @@
+@@ -271,22 +381,22 @@
      /** Projection to provider wall time, preserving half-open interval comparisons. */
      private static function intervals(array $row, array $provider, DateTimeImmutable $start, DateTimeImmutable $end): ?array
      {
@@ -1555,7 +1958,7 @@
                  return null;
              }
              $previous = $b;
-@@ -322,8 +393,8 @@
+@@ -322,8 +432,8 @@
      /** Read the cached busy coverage without refreshing or persisting anything. */
      public static function auditIntervals(array $provider, DateTimeImmutable $start, DateTimeImmutable $end): ?array
      {
@@ -1566,7 +1969,7 @@
      }
  
      /** Calendar display: use only the intersection of fresh cached coverage with the visible range.
-@@ -331,18 +402,18 @@
+@@ -331,18 +441,18 @@
       */
      public static function displayIntervals(array $provider, string $from, string $to): array
      {
@@ -1589,7 +1992,7 @@
              $coverageStart = new DateTimeImmutable($row['covered_start'], new DateTimeZone('UTC'));
              $coverageEnd = new DateTimeImmutable($row['covered_end'], new DateTimeZone('UTC'));
              $lo = $start > $coverageStart ? $start : $coverageStart;
-@@ -351,43 +422,75 @@
+@@ -351,43 +461,86 @@
                  $result['state'] = 'outside_coverage';
                  return $result;
              }
@@ -1598,6 +2001,17 @@
              if ($intervals !== null) {
                  $result['intervals'] = $intervals;
 -                $result['state'] = $lo == $start && $hi == $end ? 'fresh' : 'partial';
++                $rules=Calendar_title_rules::decode($row['title_policy']??null);
++                $result['hints']=[];
++                if ($rules->policy['visible']) {
++                    $format=static fn($t)=>(new DateTimeImmutable('@'.$t))->setTimezone($zone)->format('Y-m-d H:i:s');
++                    foreach (json_decode($row['title_matches']??'[]',true,8,JSON_THROW_ON_ERROR) as $hint) {
++                        if ($hint['start'] >= $hi->getTimestamp() || $hint['end'] <= $lo->getTimestamp()) continue;
++                        if (!in_array($hint['label'],$rules->policy['terms'],true)) continue;
++                        $result['hints'][]=['start_datetime'=>$format($hint['start']),'end_datetime'=>$format($hint['end']),
++                            'label'=>$hint['label']];
++                    }
++                }
 +                $result['state'] = !static::fresh($row,$provider) ? 'grace' : ($lo == $start && $hi == $end ? 'fresh' : 'partial');
              }
          } catch (Throwable $e) { /* render unavailable, no network or data change */ }
@@ -1679,7 +2093,7 @@
          }
      }
  
-@@ -395,10 +498,34 @@
+@@ -395,10 +548,34 @@
      public static function blocksRecord(array $appointment): bool
      {
          $id = (int) $appointment['id_users_provider'];
@@ -1895,6 +2309,40 @@
 +        throw new RuntimeException('Restore the pre-upgrade backup to retain subscription preferences.');
 +    }
 +}
+--- /dev/null
++++ b/application/migrations/082_calendar_title_rules.php
+@@ -0,0 +1,31 @@
++<?php defined('BASEPATH') or exit('No direct script access allowed');
++
++class Migration_Calendar_title_rules extends EA_Migration
++{
++    public function up(): void
++    {
++        $columns=[
++            'title_policy'=>['type'=>'TEXT','null'=>true],
++            'title_matches'=>['type'=>'MEDIUMTEXT','null'=>true],
++        ];
++        foreach (['outlook_sources','outlook_secondary','dav_secondary'] as $table) {
++            foreach ($columns as $field=>$spec) {
++                if (!$this->db->field_exists($field,$table)) $this->dbforge->add_column($table,[$field=>$spec]);
++            }
++        }
++        if (!$this->db->table_exists('rdv_main_rules')) {
++            $this->dbforge->add_field([
++                'provider_id'=>['type'=>'INT','null'=>false],
++                'source_key'=>['type'=>'CHAR','constraint'=>64,'null'=>false],
++                'timezone'=>['type'=>'VARCHAR','constraint'=>128,'null'=>false],
++            ]+$columns);
++            $this->dbforge->add_key('provider_id',true);
++            $this->dbforge->create_table('rdv_main_rules');
++        }
++    }
++
++    public function down(): void
++    {
++        throw new RuntimeException('Restore the pre-upgrade backup to retain the original busy intervals.');
++    }
++}
 --- a/application/models/Appointments_model.php
 +++ b/application/models/Appointments_model.php
 @@ -750,7 +750,7 @@
@@ -1921,7 +2369,7 @@
 +            ->result_array();
 +        $provider=null;
 +        foreach ($rows as $row) {
-+            if (empty($row['is_unavailability']) || !str_starts_with($row['rdv_busy_mark']??'','r:')) return true;
++            if (empty($row['is_unavailability'])) return true;
 +            if (!$provider) {
 +                $this->load->model('providers_model');
 +                $provider=$this->providers_model->find($provider_id);
@@ -2311,7 +2759,7 @@
      </div>
 --- /dev/null
 +++ b/application/views/pages/calendar_health.php
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,107 @@
 +<?php extend('layouts/backend_layout'); ?>
 +<?php section('content'); ?>
 +<?php
@@ -2321,6 +2769,7 @@
 +    'expired'=>'Réservations suspendues','grace'=>'Dernier relevé connu','retry'=>'Nouvelle tentative prévue'];
 +$kinds=['main'=>'Baïkal principal','dav2'=>'Baïkal secondaire','outlook'=>'Outlook 1','outlook2'=>'Outlook 2'];
 +$state=vars('feedback');
++$review=vars('review');
 +?>
 +<div class="container backend-page py-3" id="rdv-health"><div class="row g-3">
 +<aside class="col-lg-3"><?php component('settings_nav'); ?></aside>
@@ -2363,6 +2812,50 @@
 +<?php endforeach; ?></select>
 +<button class="btn btn-primary btn-sm">Enregistrer</button></div></form>
 +<?php else: ?><span>Vérification directe avant réservation · Strict</span><?php endif; ?>
++<?php
++    $form=$s['form'];
++    $evaluation=($review['key']??'')===$key ? $review : null;
++    $state=$evaluation['state']??null;
++    $draft=$evaluation && $state!=='saved' && ($evaluation['version']??'')===$form['version'];
++    $policy=$draft ? $evaluation['policy'] : $form['policy'];
++?>
++<details class="rdv-keywords" <?= $evaluation?'open':'' ?>>
++<summary>Événements non bloquants <span><?= count($form['policy']['terms']) ?> mot(s)-clé(s)</span></summary>
++<p>Seul le titre est lu pour la comparaison. Les accents et les majuscules sont ignorés. Une autre occupation sur la même plage reste prioritaire.</p>
++<form action="<?= e(site_url('calendar_health/keywords')) ?>" method="post">
++<input type="hidden" name="<?= e($security->get_csrf_token_name()) ?>" value="<?= e($security->get_csrf_hash()) ?>">
++<input type="hidden" name="provider_id" value="<?= (int)$s['id'] ?>">
++<input type="hidden" name="slot" value="<?= e($s['slot']) ?>">
++<input type="hidden" name="version" value="<?= e($form['version']) ?>">
++<label for="terms-<?= e($key) ?>">Mots-clés ou expressions, un par ligne</label>
++<textarea id="terms-<?= e($key) ?>" class="form-control form-control-sm" name="terms" rows="3" maxlength="1300" placeholder="Congés&#10;Vacances&#10;RTT"><?= e(implode("
++",$policy['terms'])) ?></textarea>
++<small>20 maximum. Videz la liste et enregistrez pour désactiver les exceptions.</small>
++<label for="rule-<?= e($key) ?>">Correspondance</label>
++<select id="rule-<?= e($key) ?>" class="form-select form-select-sm" name="mode">
++<option value="word" <?= $policy['mode']==='word'?'selected':'' ?>>Mot ou expression entière dans le titre</option>
++<option value="exact" <?= $policy['mode']==='exact'?'selected':'' ?>>Titre exact</option>
++</select>
++<label class="d-flex gap-2"><input class="form-check-input flex-shrink-0" type="checkbox" name="visible" value="1" <?= $policy['visible']?'checked':'' ?>> Afficher le mot-clé et la plage dans l’agenda interne</label>
++<?php if ($evaluation): ?>
++<div role="status" class="rdv-evaluation">
++<?php if ($state==='invalid'): ?>Vérifiez les mots-clés. Limite de 60 caractères par expression, sans caractères spéciaux hormis les tirets, points, apostrophes, crochets, + et _.
++<?php elseif (!$draft && $state!=='saved'): ?>La connexion ou les règles ont changé. Vérifiez les valeurs avant de recommencer.
++<?php elseif ($state==='unavailable'): ?>Lecture impossible ou calendrier en cours de modification. Les règles précédentes restent actives. Réessayez.
++<?php else: ?>
++<strong><?= $state==='saved'?'Règles enregistrées':'Aperçu sans modification' ?></strong>
++<div><?= (int)$evaluation['summary']['count'] ?> occurrence(s) sur la période lue · <?= e($s['timezone']) ?></div>
++<?php foreach ($evaluation['summary']['items'] as $item): ?><div><?= e($item) ?></div><?php endforeach; ?>
++<?php if ($evaluation['summary']['count']>5): ?><small>Seuls cinq exemples sont affichés.</small><?php endif; ?>
++<?php endif; ?>
++</div>
++<?php endif; ?>
++<div class="d-flex gap-2 flex-wrap">
++<button class="btn btn-sm btn-outline-primary" name="action" value="preview">Prévisualiser</button>
++<button class="btn btn-sm btn-primary" name="action" value="apply">Enregistrer les règles</button>
++</div>
++</form>
++</details>
 +<a class="mt-2" href="<?= e(site_url($s['path'])) ?>">Ouvrir la connexion</a>
 +</article>
 +<?php endforeach; ?>
@@ -2663,7 +3156,7 @@
                          <div><button class="btn btn-outline-danger"><?= $t('Déconnecter', 'Disconnect') ?></button></div>
 --- /dev/null
 +++ b/assets/css/rdv32.css
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,148 @@
 +/* Production 32. Keep input hit areas and tab order intact. */
 +:is(#filter-providers,#filter-admins,#filter-secretaries)>form{display:none!important}
 +.backend-page{--rdv-border:var(--bs-border-color,#dce5ef);font-size:.91rem;line-height:1.42}
@@ -2796,6 +3289,22 @@
 +#calendar .fc-event-time{font-variant-numeric:tabular-nums;font-weight:650}
 +
 +#calendar .fc-bg-event.fc-unavailability:not(.fc-custom){pointer-events:none!important}
++
++/* Availability hints are rendered beneath appointments. */
++.rdv-keywords{border-top:1px solid var(--bs-border-color,#d7e1ed);margin-top:.7rem;padding-top:.65rem;font-size:.875rem}
++.rdv-keywords summary,#rdv-hints summary{font-weight:600;cursor:pointer}
++.rdv-keywords summary span{display:block;font-size:.78rem;font-weight:400;padding-left:1rem}
++.rdv-keywords p{margin:.5rem 0}
++.rdv-keywords form{display:grid;grid-template-columns:minmax(0,1fr);gap:.45rem}
++.rdv-keywords textarea{resize:vertical;min-height:5rem}
++.rdv-evaluation,#rdv-hints{background:var(--bs-tertiary-bg,#f0f5fb);padding:.55rem .7rem;border-radius:.6rem}
++#rdv-hints{font-size:.82rem;margin-top:.35rem}
++#rdv-hints ul{max-height:9rem;overflow:auto;margin:.4rem 0 0;padding-left:1.15rem}
++#calendar .fc-bg-event.rdv-hint{pointer-events:none!important;opacity:1;background:rgba(127,83,187,.09)!important;border:1px dashed #8766b4!important;overflow:hidden}
++#calendar .rdv-hint.fc-layer-baikal,#calendar .rdv-hint.fc-layer-dav2{background:rgba(0,142,119,.09)!important;border-color:#33947d!important}
++#calendar .rdv-hint .fc-event-title{color:var(--bs-body-color,#193352)!important;font-size:.73rem;font-weight:600;font-style:normal;line-height:1.2;margin:.12rem .25rem;white-space:normal;overflow-wrap:anywhere}
++#calendar .fc-daygrid .rdv-hint .fc-event-title,#calendar .fc-multimonth .rdv-hint .fc-event-title{margin-right:1.65rem;overflow:hidden;max-height:2.5em}
++@media(max-width:600px){#calendar .rdv-hint .fc-event-title{font-size:.68rem;max-height:2.5em;overflow:hidden}}
 --- a/assets/js/components/appointments_modal.js
 +++ b/assets/js/components/appointments_modal.js
 @@ -224,7 +224,71 @@
@@ -3332,7 +3841,7 @@
                      row.start_datetime, row.end_datetime, [row.provider?.first_name, row.provider?.last_name].filter(Boolean).join(' ')));
              });
          }
-@@ -149,21 +175,89 @@
+@@ -149,22 +175,123 @@
          if (visible.easyappointments) {
              events = events.concat(createUnavailabilityEvents(localRestrictions));
              events = events.concat(createBlockedPeriodEvents(response.blocked_periods));
@@ -3425,9 +3934,43 @@
 +        {
 +            (response.calendar_layers?.outlook_busy || []).filter(r=>visible[r.layer||'outlook']).forEach(row => events.push(externalEvent(row.layer||'outlook',
                  (row.source_label || 'Outlook') + ' · ' + layerLabel('Occupé', 'Busy'), row.start_datetime, row.end_datetime, [row.provider_name, row.timezone].filter(Boolean).join(' · '))));
++        }
++        // Background hints never consume a lane or intercept a click on an available slot.
++        const hints=(response.calendar_layers?.nonblocking || []).filter(r=>visible[r.layer]);
++        const grid=['dayGridMonth','rdvTwoMonths'].includes(fullCalendar.view.type);
++        const status=document.getElementById('calendar-layers-status');
++        let hintPanel=document.getElementById('rdv-hints');
++        if (!hintPanel && status) {
++            hintPanel=document.createElement('details');
++            hintPanel.id='rdv-hints';
++            status.after(hintPanel);
++        }
++        const list=document.createElement('ul');
++        hints.sort((a,b)=>a.start_datetime.localeCompare(b.start_datetime)).forEach(row=>{
++            const start=moment(row.start_datetime),end=moment(row.end_datetime);
++            const fullDay=start.isSame(start.clone().startOf('day')) && end.isSame(end.clone().startOf('day'));
++            const when=start.format('DD/MM HH:mm')+' – '+end.format(start.isSame(end,'day')?'HH:mm':'DD/MM HH:mm');
++            const title=row.label+' · Non bloquant · '+row.source_label;
++            const item=document.createElement('li');
++            item.textContent=[when,row.provider_name,title].filter(Boolean).join(' · ');
++            list.append(item);
++            events.push({
++                title: (grid && !fullDay ? start.format('HH:mm')+' ' : '')+title,
++                start: (grid ? start.clone().startOf('day') : start).toDate(),
++                end: (grid ? end.clone().subtract(1,'ms').startOf('day').add(1,'day') : end).toDate(),
++                allDay:grid,display:'background',editable:false,overlap:true,
++                classNames:['rdv-hint','fc-layer-'+row.layer],
++            });
++        });
++        if (hintPanel) {
++            const summary=document.createElement('summary');
++            summary.textContent='Événements non bloquants · '+hints.length;
++            hintPanel.hidden=!hints.length;
++            hintPanel.replaceChildren(summary,list);
          }
          fullCalendar.addEventSource(events);
-@@ -172,10 +266,10 @@
+         renderLayerStatus(response);
+@@ -172,10 +299,10 @@
  
      // Helper Functions
  
@@ -3440,7 +3983,7 @@
          all: {slotMinTime: '00:00', slotMaxTime: '24:00', slotDuration: '01:00', slotLabelInterval:'01:00'},
          detail: {slotMinTime: '00:00', slotMaxTime: '24:00', slotDuration: '00:15', slotLabelInterval:'01:00'},
      };
-@@ -188,8 +282,8 @@
+@@ -188,8 +315,8 @@
      function fitScale() {
          if (!scaleInput || !fullCalendar) return;
          $calendar.attr('data-scale', scaleInput.value);
@@ -3451,7 +3994,7 @@
          fullCalendar.updateSize();
      }
  
-@@ -197,7 +291,7 @@
+@@ -197,7 +324,7 @@
          if (!scaleInput) return;
          let saved;
          try { saved = localStorage.getItem(scaleKey); } catch {}
@@ -3460,7 +4003,7 @@
          $calendar.attr('data-scale', scaleInput.value);
          scaleInput.addEventListener('change', () => {
              const mode = scaleInput.value;
-@@ -208,7 +302,7 @@
+@@ -208,7 +335,7 @@
              });
              requestAnimationFrame(() => {
                  fitScale();
@@ -3469,7 +4012,7 @@
              });
          });
          let handle;
-@@ -216,7 +310,7 @@
+@@ -216,7 +343,7 @@
              cancelAnimationFrame(handle);
              handle = requestAnimationFrame(() => { if (fullCalendar) onWindowResize(); });
          });
@@ -3478,7 +4021,7 @@
              .forEach(el => resize.observe(el));
      }
  
-@@ -518,6 +612,8 @@
+@@ -518,6 +645,8 @@
       * @param {Object} info - FullCalendar event info.
       */
      function onEventClick(info) {
@@ -3487,7 +4030,7 @@
          const $target = $(info.el);
          closePopover();
  
-@@ -835,10 +931,16 @@
+@@ -835,10 +964,16 @@
       * @param {Object} info - FullCalendar click info.
       */
      function onDateClick(info) {
@@ -3508,7 +4051,7 @@
      }
  
      /**
-@@ -946,7 +1048,10 @@
+@@ -946,7 +1081,10 @@
       * Handle calendar dates change (view render).
       */
      function onDatesSet() {
@@ -3520,7 +4063,7 @@
          if (!$selectFilterItem.val()) return;
  
          refreshCalendarAppointments(
-@@ -1022,11 +1127,11 @@
+@@ -1022,11 +1160,11 @@
  
              const prefix = Number(appointment.owavi_local_restore) ? layerLabel('Restauré · local · ', 'Restored · local · ') : '';
              const organisation = appointment.owavi_organisation ? ' · ' + appointment.owavi_organisation : '';
@@ -3534,7 +4077,7 @@
                  classNames: ['fc-layer-easyappointments'].concat(showBaikal && appointment.baikal_mirror ? ['fc-layer-mirror'] : []),
                  start: moment(appointment.start_datetime).toDate(),
                  end: moment(appointment.end_datetime).toDate(),
-@@ -1053,7 +1158,7 @@
+@@ -1053,7 +1191,7 @@
              }
  
              return {
@@ -3543,7 +4086,7 @@
                  start: moment(unavailability.start_datetime).toDate(),
                  end: moment(unavailability.end_datetime).toDate(),
                  allDay: false,
-@@ -1076,7 +1181,7 @@
+@@ -1076,7 +1214,7 @@
          if (!blockedPeriods) return [];
  
          return blockedPeriods.map((blockedPeriod) => ({
@@ -3552,7 +4095,7 @@
              start: moment(blockedPeriod.start_datetime).toDate(),
              end: moment(blockedPeriod.end_datetime).toDate(),
              allDay: true,
-@@ -1334,7 +1439,7 @@
+@@ -1334,7 +1472,7 @@
          // Filter change
          $selectFilterItem.on('change', () => {
              const providerId = $selectFilterItem.val();
@@ -3561,7 +4104,7 @@
  
              if (provider?.timezone) {
                  $('.provider-timezone').text(vars('timezones')[provider.timezone]);
-@@ -1342,7 +1447,9 @@
+@@ -1342,7 +1480,9 @@
  
              $('#insert-working-plan-exception').toggle(isProviderFilter());
              $reloadAppointments.trigger('click');
@@ -3572,7 +4115,7 @@
          });
      }
  
-@@ -1365,7 +1472,7 @@
+@@ -1365,7 +1505,7 @@
                  columnFormat = 'ddd M/D';
                  break;
              default:
@@ -3581,7 +4124,7 @@
          }
          switch (vars('time_format')) {
              case 'military':
-@@ -1377,7 +1484,7 @@
+@@ -1377,7 +1517,7 @@
                  slotTimeFormat = 'h a';
                  break;
              default:
@@ -3590,7 +4133,7 @@
          }
  
          return {columnFormat, timeFormat, slotTimeFormat};
-@@ -1426,35 +1533,42 @@
+@@ -1426,35 +1566,42 @@
      function initialize() {
          const {columnFormat, timeFormat, slotTimeFormat} = getFormatSettings();
          prepareScale();
@@ -3637,7 +4180,7 @@
              },
              buttonText: {
                  today: lang('today'),
-@@ -1472,6 +1586,7 @@
+@@ -1472,6 +1619,7 @@
          });
  
          fullCalendar.render();
@@ -3645,7 +4188,7 @@
  
          $calendar.data('fullCalendar', fullCalendar);
  
-@@ -1489,14 +1604,15 @@
+@@ -1489,14 +1637,15 @@
  
          addEventListeners();
  

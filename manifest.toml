@@ -3,7 +3,7 @@ id = "owavirdv"
 name = "Gestionnaire de RDV"
 description.en = "OWAVI appointment scheduling with Baikal and read-only Outlook calendars"
 description.fr = "Gestionnaire de rendez-vous OWAVI avec Baïkal et Outlook en lecture seule"
-version = "1.6.1~ynh36"
+version = "1.6.1~ynh37"
 maintainers = ["pandor789"]
 
 [upstream]

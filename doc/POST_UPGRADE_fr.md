@@ -1,4 +1,14 @@
-## Version 36 · Agenda et synchronisation
+## Version 37 · Exceptions par titre
+
+Dans Paramètres → Santé des calendriers, ouvrez la fiche de la connexion de l’organisateur. Dépliez « Événements non bloquants ». Les listes sont vides après la mise à jour. La tolérance de lecture et les tâches automatiques restent inchangées.
+
+1. Saisissez une expression par ligne, par exemple « Congé », « Congés » et « Vacances ». Choisissez la comparaison par mot ou expression entière, ou par titre exact. Les accents français et la casse sont ignorés. Singulier et pluriel restent distincts.
+2. Prévisualisez le résultat. Cette lecture affiche un compteur et jusqu’à cinq occurrences sur la période interrogée. Le titre ICS doit être publié. Un flux limité à « Occupé » ne permet pas de reconnaître un congé. Les descriptions, lieux et catégories ne sont jamais utilisés pour cette décision.
+3. Vérifiez les résultats puis cliquez sur « Enregistrer les règles ». La sauvegarde refait une lecture et conserve les règles précédentes si la lecture échoue. Pour supprimer les exceptions, videz la liste puis enregistrez. Une nouvelle connexion doit être configurée séparément.
+4. Dans Calendrier, vérifiez le fond pointillé et dépliez « Événements non bloquants » pour lire les horaires. La case d’affichage de la fiche contrôle uniquement ces indications. Les personnes autorisées à voir cet agenda interne peuvent lire le mot-clé saisi. Choisissez des libellés sobres sans information sensible.
+5. Contrôlez un créneau sur le portail public avec le même organisateur et la même prestation. Les horaires de travail, les autres événements occupés, les rendez-vous locaux et les contrôles de fraîcheur restent applicables. L’exception ne change rien au calendrier d’origine. Un événement renommé est reclassé après lecture réussie. Le contrôle final du Baïkal principal utilise le titre courant.
+
+## Agenda et synchronisation
 
 1. Ouvrez Calendrier et sélectionnez un organisateur. Vérifiez la grille mensuelle et les sources visibles. Le paquet rétablit la lecture des scripts modifiés pour le groupe www-data.
 2. Dans Paramètres → Intégrations → CalDAV, vérifiez l’organisateur et utilisez « Tester la connexion ». Le test consulte le calendrier principal. Les deux abonnements Outlook restent disponibles. L’onglet Secondaire accepte une autre collection CalDAV en lecture seule. La tâche Baïkal lit les deux calendriers. Toute ancienne connexion secondaire restée en base depuis la version 33 doit être vérifiée. Le paquet conserve les réglages existants.

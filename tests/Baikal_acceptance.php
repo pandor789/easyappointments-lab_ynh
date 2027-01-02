@@ -311,6 +311,39 @@ class Baikal_acceptance extends EA_Controller
         $busy=$this->caldav_sync->read_busy_only(self::URL,self::USER,self::PASSWORD,$this->today,$this->today->modify('+38 days'),$this->today->getTimezone());
         $this->verify(count($busy)>0 && array_keys($busy[0])===['start_utc','end_utc'],'Missing read-only intervals.');
         $this->passed('REAL_BAIKAL_READ_ONLY_OK');
+
+        $this->put('keyword.ics',str_replace('CI busy interval','Congés PRIVATE_TITLE',
+            $this->calendar('leave-ci',$this->day(3),$this->day(5))));
+        $this->sync();
+        $new=new Calendar_title_rules(['terms'=>['Conges']]);
+        $free=['start_datetime'=>$this->day(4,'10:00:00'),'end_datetime'=>$this->day(4,'10:30:00')];
+        $busySlot=['start_datetime'=>$this->day(4,'14:00:00'),'end_datetime'=>$this->day(4,'14:30:00')];
+        $collision=fn($slot)=>$this->appointments_model->has_provider_conflict((int)$p['id'],$slot['start_datetime'],$slot['end_datetime']);
+        $this->verify($collision($free) && Caldav_journal::remoteOverlap($p,$free),'Missing initial block');
+        $version=Main_title_rules::form($p)['version'];
+        $preview=Main_title_rules::configure($p,$version,$new,false);
+        $this->verify(count($preview)===1 && $collision($free),'Preview changed reservations');
+        Main_title_rules::configure($p,$version,$new,true);
+        $this->sync();
+        $this->verify(!$collision($free) && !Caldav_journal::blocksBooking($p,$free),'Keyword blocked local or live booking');
+        $this->verify($collision($busySlot) && Caldav_journal::remoteOverlap($p,$busySlot),'Lost overlapping busy event');
+        $this->verify(Busy_origin::blocking($p,[$this->busy('leave-ci')[0]])===[],'Busy projection not filtered');
+        $layer=Calendar_layers::decorate(['appointments'=>[], 'unavailabilities'=>$this->unavailabilities_model->get()],[$p],
+            substr($this->day(0),0,10),substr($this->day(38),0,10));
+        $this->verify(count($layer['calendar_layers']['nonblocking'])===1 && !str_contains(json_encode($layer),'PRIVATE_TITLE'),'Hint privacy');
+        $davRule=new Calendar_title_rules(['terms'=>['Conges']]);
+        $this->caldav_sync->read_busy_only(self::URL,self::USER,self::PASSWORD,$this->today,$this->today->modify('+38 days'),$this->today->getTimezone(),$davRule);
+        $this->verify(count($davRule->matches())===1,'Missing secondary keyword');
+        $before=$this->remote->get('keyword.ics');
+        $this->put('keyword.ics',$this->calendar('leave-ci',$this->day(3),$this->day(5),['DESCRIPTION:Congés']),$before->getHeaderLine('ETag'));
+        $this->verify(Caldav_journal::remoteOverlap($p,$free),'New title ignored by live check');
+        $this->sync();
+        $this->verify($collision($free),'Stale keyword after rename');
+        $this->put('keyword.ics',str_replace('CI busy interval','Congés PRIVATE_TITLE',$this->calendar('leave-ci',$this->day(3),$this->day(5))),
+            $this->remote->get('keyword.ics')->getHeaderLine('ETag'));
+        $this->sync();
+        $this->verify(!$collision($free),'Rule not restored');
+        $this->passed('BAIKAL_TITLE_ONLY_LIVE_RENAME_PROJECTION_OVERLAP_OK');
         $this->db->where('id',1)->update('rdv_operations',['sync'=>1]);
     }
 }

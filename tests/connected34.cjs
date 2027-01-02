@@ -20,6 +20,12 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
   await page.waitForSelector('#trigger-sync');
   await page.click('.fc-rdvTwoMonths-button');
   await page.waitForSelector('.fc-layer-baikal');
+  await page.waitForSelector('#rdv-hints:not([hidden])');
+  await page.waitForSelector('.fc-bg-event.rdv-hint');
+  assert.match(await page.textContent('#rdv-hints'),/Conges · Non bloquant/);
+  assert(!((await page.content()).includes('PRIVATE_TITLE')));
+  assert.equal(await page.locator('.fc-bg-event.rdv-hint').first().evaluate(el=>getComputedStyle(el).pointerEvents),'none');
+  console.log('NONBLOCKING_HINT_AND_PRIVACY_OK');
   assert.equal(await page.locator('#rdv-unverified').isVisible(),false);
   assert(await page.isChecked('#calendar-layer-baikal'));
   const [sync]=await Promise.all([page.waitForResponse(r=>r.url().includes('caldav/sync')),page.click('#trigger-sync')]);
@@ -31,6 +37,20 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
   assert.match(await page.innerText('#baikal-worker'),/activée|enabled/);
   assert.notEqual(await page.innerText('#baikal-last-success'),'—');
   assert.notEqual(await page.innerText('#baikal-tick'),'');
+  await page.goto(base+'calendar_health');
+  const box=page.locator('article[id$="-main"] .rdv-keywords');
+  await box.locator('summary').click();
+  assert.equal(await box.locator('textarea').inputValue(),'Conges');
+  await box.locator('textarea').fill('Congés\nRTT');
+  await box.locator('button[value=preview]').click();
+  await page.waitForSelector('.rdv-evaluation:has-text("Aperçu sans modification")');
+  assert.match(await box.innerText(),/1 occurrence/);
+  assert(!((await page.content()).includes('PRIVATE_TITLE')));
+  await box.locator('button[value=apply]').click();
+  await page.waitForSelector('.rdv-evaluation:has-text("Règles enregistrées")');
+  await page.reload();
+  assert.equal(await box.locator('textarea').inputValue(),'Congés\nRTT');
+  console.log('ADMIN_KEYWORD_PREVIEW_AND_SAVE_OK');
   assert.deepEqual(errors,[]);
   console.log('CONNECTED_VIEW_AND_SYNC_BUTTON_OK');
  }catch(e){console.error(e.message.slice(0,400),page.url(),(await page.locator('body').innerText()).slice(0,610));process.exitCode=1}

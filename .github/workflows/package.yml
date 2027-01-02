@@ -240,6 +240,7 @@ jobs:
           before=$(sql 'SELECT COUNT(*) FROM ea_users')
           test "$before" -gt 0
           sql "UPDATE ea_settings SET value='regular' WHERE name='time_format'"
+          mv application/migrations/082_calendar_title_rules.php "$RUNNER_TEMP/"
           mv application/migrations/081_calendar_reliability.php "$RUNNER_TEMP/"
           mv application/migrations/080_busy_origin.php "$RUNNER_TEMP/"
           php index.php console migrate
@@ -251,6 +252,11 @@ jobs:
           php index.php console migrate
           test "$(sql 'SELECT version FROM ea_migrations')" -eq 81
           echo UPGRADE_35_TO_36_OK
+          mv "$RUNNER_TEMP/082_calendar_title_rules.php" application/migrations/
+          php index.php console migrate
+          test "$(sql 'SELECT version FROM ea_migrations')" -eq 82
+          test "$(sql 'SELECT COUNT(*) FROM ea_rdv_main_rules')" -eq 0
+          echo UPGRADE_36_TO_37_OK
           test "$(sql 'SELECT COUNT(*) FROM ea_users')" = "$before"
           test "$(sql "SELECT value FROM ea_settings WHERE name='time_format'")" = military
           echo UPGRADE_31_TO_32_TO_33_OK
@@ -265,8 +271,8 @@ jobs:
           echo EMPTY_AGENDA_AND_PAUSED_TASKS_OK
 
           sql "SELECT version FROM ea_migrations"
-          test "$(sql "SELECT version FROM ea_migrations")" -eq 81
-          grep ynh36 application/config/app.php
+          test "$(sql "SELECT version FROM ea_migrations")" -eq 82
+          grep ynh37 application/config/app.php
           sed -i '/class Console extends EA_Controller/{n;a\    public function test32(): void { require FCPATH."check32.php"; }
           }' application/controllers/Console.php
           cp "$root/tests/production32.php" check32.php
@@ -287,9 +293,9 @@ jobs:
           sql "DELETE q FROM ea_appointment_notification_outbox q JOIN ea_appointments a ON a.id=q.appointment_id WHERE a.notes='CI concurrent'"
           sql "DELETE FROM ea_appointments WHERE notes='CI concurrent'"
           echo CONCURRENT_SINGLE_SLOT_SINGLE_NOTIFICATION_OK
-          php -d zend.assertions=1 -d assert.exception=1 index.php console test32 > "$RUNNER_TEMP/extra.log" 2>&1 || { tail -c 910 "$RUNNER_TEMP/extra.log"; exit 1; }
+          php -d zend.assertions=1 -d assert.exception=1 index.php console test32 > "$RUNNER_TEMP/extra.log" 2>&1 || { tail -c 2300 "$RUNNER_TEMP/extra.log"; exit 1; }
           sql "UPDATE ea_users SET language='french'"
-          tail -c 910 "$RUNNER_TEMP/extra.log"
+          tail -c 2300 "$RUNNER_TEMP/extra.log"
 
           sed -i 's|https://rdv.owavi.com|http://127.0.0.1:8082|g' config.php
           php -S 127.0.0.1:8082 -t . >"$RUNNER_TEMP/web.log" 2>&1 &
