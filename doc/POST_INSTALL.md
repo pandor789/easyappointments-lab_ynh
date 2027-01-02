@@ -9,3 +9,5 @@ In **Calendar → Appointment list**, check customer and organizer mail separate
 For an upcoming appointment, open the editor, save any changes, then use the resend action. Check the time and addresses and select the customer, the organizer or both. Confirmation submits mail immediately even if the queue is paused.
 
 Appointment confirmations, updates and cancellations use a new layout for French and English recipients. Check each organizer’s language and time zone. Existing settings are preserved. Keep private appointment links confidential.
+
+The table view is retired. The booking list remains available. Rescheduled appointments show both times when known. Customer reminders are enabled by default in Automatic tasks. They require the active mail queue, customer notifications and a confirmation more than 24 hours ahead. Existing bookings are not enrolled during migration. Reminders more than one hour late are skipped.
