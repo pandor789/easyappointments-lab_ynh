@@ -678,10 +678,9 @@
                  return false;
              }
 -            $age = $row['last_attempt'] ? time() - self::timestamp($row['last_attempt']) : PHP_INT_MAX;
--            if (($row['attempt_token'] && $age < self::ACTIVE_ATTEMPT) ||
--                (!$manual && $age < self::POLL_INTERVAL)) {
 +            $age = $row['last_attempt'] ? time() - static::timestamp($row['last_attempt']) : PHP_INT_MAX;
-+            if (($row['attempt_token'] && $age < static::ACTIVE_ATTEMPT) ||
+             if (($row['attempt_token'] && $age < self::ACTIVE_ATTEMPT) ||
+-                (!$manual && $age < self::POLL_INTERVAL)) {
 +                (!$manual && $age < static::POLL_INTERVAL)) {
                  return false;
              }
@@ -727,7 +726,7 @@
              !empty($row['covered_start']) && !empty($row['covered_end']) && $row['intervals'] !== null &&
 -            time() - self::timestamp($row['last_success']) <= self::MAX_AGE &&
 -            self::timestamp($row['last_success']) <= time() + 30;
-+            time() - static::timestamp($row['last_success']) <= static::MAX_AGE &&
++            time() - static::timestamp($row['last_success']) <= self::MAX_AGE &&
 +            static::timestamp($row['last_success']) <= time() + 30;
      }
  

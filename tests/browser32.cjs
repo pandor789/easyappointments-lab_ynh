@@ -6,6 +6,7 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
  page.setDefaultTimeout(7500);
  page.on('pageerror',e=>{errors.push(e.message);console.log(String(e.stack).slice(0,320))});
  page.on('response',r=>{if(r.status()>=400)console.log(r.status(),new URL(r.url()).pathname)});
+ page.on("response",async r=>{if(r.url().includes("check_provider_conflict")) console.log("SLOTS_CHECK", (await r.text()).slice(0,420))});
  const base='http://127.0.0.1:8082/index.php/';
  try{
   await page.goto(base+'calendar');await page.fill('#username','administrator');await page.fill('#password','administrator');
@@ -25,7 +26,7 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
    await page.click('#rdv-find');
    await page.waitForFunction(()=>document.querySelector('#rdv-slots button')!==null);
    assert.equal(await page.locator('#rdv-slots button').count(),3);
-   await page.locator('#rdv-slots button').first().click();
+   await page.locator('#rdv-slots button').first().click();console.log('CHOSEN',await page.inputValue('#start-datetime'));
    assert(!/am|pm/i.test(await page.inputValue('#start-datetime')));
    console.log('CALENDAR_SLOTS_OK',w);
    await page.goto(base+'providers');
@@ -48,6 +49,6 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
    console.log('SOURCE_FORMS_OK',w);
   }
   assert.deepEqual(errors,[]);
- }catch(e){console.error(e.message.slice(0,420),page.url(),(await page.locator('body').innerText()).slice(0,540));process.exitCode=1}
+ }catch(e){console.error(e.message.slice(0,420),page.url(),await page.locator('#rdv-slots').allTextContents(),(await page.locator('body').innerText()).slice(0,540));process.exitCode=1}
  finally{await browser.close()}
 })();
