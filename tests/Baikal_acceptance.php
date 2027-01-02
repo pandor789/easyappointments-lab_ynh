@@ -314,7 +314,9 @@ class Baikal_acceptance extends EA_Controller
 
         $this->put('keyword.ics',str_replace('CI busy interval','Congés PRIVATE_TITLE',
             $this->calendar('leave-ci',$this->day(3),$this->day(5))));
-        $this->sync();
+        // Before opt-in the day-3 appointment is genuinely overlapped by this two-day leave.
+        $this->sync(false);
+        $this->verify(Caldav_journal::row($p,$id)['reason']==='external_overlap','Expected overlap before opt-in');
         $new=new Calendar_title_rules(['terms'=>['Conges']]);
         $free=['start_datetime'=>$this->day(4,'10:00:00'),'end_datetime'=>$this->day(4,'10:30:00')];
         $busySlot=['start_datetime'=>$this->day(4,'14:00:00'),'end_datetime'=>$this->day(4,'14:30:00')];
@@ -337,12 +339,26 @@ class Baikal_acceptance extends EA_Controller
         $before=$this->remote->get('keyword.ics');
         $this->put('keyword.ics',$this->calendar('leave-ci',$this->day(3),$this->day(5),['DESCRIPTION:Congés']),$before->getHeaderLine('ETag'));
         $this->verify(Caldav_journal::remoteOverlap($p,$free),'New title ignored by live check');
-        $this->sync();
+        $this->sync(false);
+        $this->verify(Caldav_journal::row($p,$id)['reason']==='external_overlap','Renamed meeting must restore appointment conflict');
         $this->verify($collision($free),'Stale keyword after rename');
         $this->put('keyword.ics',str_replace('CI busy interval','Congés PRIVATE_TITLE',$this->calendar('leave-ci',$this->day(3),$this->day(5))),
             $this->remote->get('keyword.ics')->getHeaderLine('ETag'));
         $this->sync();
         $this->verify(!$collision($free),'Rule not restored');
+        $this->verify(Caldav_journal::row($p,$id)['state']==='clean' &&
+            $collision(['start_datetime'=>$this->day(3,'13:00:00'),'end_datetime'=>$this->day(3,'13:30:00')]),
+            'Original booking no longer protected');
+        $this->load->library('availability');
+        $testProvider=$p;
+        $date=substr($this->day(4),0,10);
+        $testProvider['settings']['working_plan']=json_encode([strtolower(date('l',strtotime($date)))=>
+            ['start'=>'09:00','end'=>'17:00','breaks'=>[]]]);
+        $service['duration']=30;
+        $service['attendants_number']=1;
+        $hours=$this->availability->get_available_hours($date,$service,$testProvider);
+        $this->verify(in_array('10:00',$hours,true) && !in_array('14:00',$hours,true) && in_array('15:00',$hours,true),
+            'Wrong customer availability during leave: '.json_encode($hours));
         $this->passed('BAIKAL_TITLE_ONLY_LIVE_RENAME_PROJECTION_OVERLAP_OK');
         $this->db->where('id',1)->update('rdv_operations',['sync'=>1]);
     }
