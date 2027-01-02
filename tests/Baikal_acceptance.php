@@ -284,6 +284,9 @@ class Baikal_acceptance extends EA_Controller
         }
         $this->verify(!empty($view['calendar_layers']['providers'][0]['baikal_last_success']),'Missing successful cycle time');
         $this->passed('BAIKAL_RECURRENCE_AND_PRIMARY_CALENDAR_OK');
+        $busy=$this->caldav_sync->read_busy_only(self::URL,self::USER,self::PASSWORD,$this->today,$this->today->modify('+38 days'),$this->today->getTimezone());
+        $this->verify(count($busy)>0 && array_keys($busy[0])===['start_utc','end_utc'],'Missing read-only intervals.');
+        $this->passed('REAL_BAIKAL_READ_ONLY_OK');
         $this->db->where('id',1)->update('rdv_operations',['sync'=>1]);
     }
 }
