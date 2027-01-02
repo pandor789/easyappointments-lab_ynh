@@ -1,1 +1,1 @@
-An independent Easy!Appointments LAB for YunoHost with online booking, two-way Baikal sync, read-only Outlook ICS, customer management and history of moves and cancellations. Mail settings control automatic tasks, local or external SMTP and customer delivery tracking. Supports a dedicated YunoHost application SMTP identity.
+OWAVI appointment scheduling for rdv.owavi.com with a dedicated database, mail identity and workers.

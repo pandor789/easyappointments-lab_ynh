@@ -1,5 +1,5 @@
 [Unit]
-Description=EasyAppointments LAB notification check every 15 seconds
+Description=EasyAppointments OWAVI notification check every 15 seconds
 
 [Timer]
 OnBootSec=15s

@@ -1,4 +1,4 @@
-name: Verify YunoHost package
+name: Verify OWAVI production package
 on:
   push:
   pull_request:
@@ -9,6 +9,19 @@ jobs:
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: disposable-root-password
+          MARIADB_DATABASE: owavirdv
+          MARIADB_USER: owavirdv
+          MARIADB_PASSWORD: fake-password-ci-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s --health-timeout=5s --health-retries=12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -16,6 +29,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
+          extensions: mbstring, curl, mysqli, pdo_mysql, xml, gd, intl
           coverage: none
       - name: Static isolation, scheduler, shell syntax and manifest checks
         run: python3 tests/check_package.py --require-php
@@ -169,5 +183,48 @@ jobs:
               assert b"supervision-run" in archive.read("application/views/pages/caldav_settings.php")
               assert b"supervision" in archive.read("assets/js/http/caldav_settings_http_client.min.js")
               assert b"aria-pressed" in archive.read("assets/js/http/booking_http_client.min.js")
-          print("PINNED_LAB_ARCHIVE_OK")
+          print("PINNED_ARCHIVE_OK")
           PY
+      - name: Apply production changes to the verified archive and test a fresh private instance
+        env:
+          DB_CONTAINER: ${{ job.services.mariadb.id }}
+        run: |
+          set -euo pipefail
+          fixture=$(mktemp -d "$RUNNER_TEMP/owavirdv.XXXXXX")
+          unzip -q release.zip -d "$fixture"
+          source scripts/_common.sh
+          app=owavirdv domain=rdv.owavi.com db_user=owavirdv db_name=owavirdv install_dir=/var/www/owavirdv
+          # Only substitute the disposable work tree, never access a remote host.
+          ynh_exec_as_app() {
+            [[ "$1" == patch && "${!#}" == /var/www/owavirdv ]]
+            command "${@:1:$#-1}" "$fixture"
+          }
+          prod_apply_identity
+          ! grep -REn 'easyappointments-lab|rdv-test[.]owavi[.]com' "$fixture/application/" --include='*.php' || exit 1
+          grep -q 'owavirdv' "$fixture/application/libraries/Ynh_mail.php"
+          while read -r file; do php -l "$fixture/$file"; done < <(awk '/^\+\+\+ b\// {print substr($2,3)}' conf/production.patch)
+          sed -e 's/__DOMAIN__/rdv.owavi.com/g' -e 's/__LANGUAGE__/french/g' -e 's/__DB_NAME__/owavirdv/g' -e 's/__DB_USER__/owavirdv/g' -e 's/__DB_PWD__/fake-password-ci-only/g' -e 's/localhost/127.0.0.1/g' conf/config.php > "$fixture/config.php"
+          cp conf/email.php "$fixture/application/config/email.php"
+          cd "$fixture"
+          php -d zend.assertions=1 -d assert.exception=1 -r '
+            define("BASEPATH", __DIR__);
+            require "config.php";
+            require "application/libraries/Ynh_mail.php";
+            assert(Ynh_mail::managed());
+            assert(Ynh_mail::address()==="owavirdv@rdv.owavi.com");
+            assert(Ynh_mail::visibleSender()==="rdv@owavi.com");
+            assert(Ynh_mail::reply()==="rdv@owavi.com");
+            try { Ynh_mail::visibleSender("test@example.invalid"); exit(1); } catch(DomainException) {}
+            echo "PRODUCTION_SENDER_OK\n";'
+          php index.php console install >/dev/null
+          sql() { docker exec -i -e MYSQL_PWD=fake-password-ci-only "$DB_CONTAINER" mariadb -N -B -u owavirdv owavirdv -e "$1"; }
+          test "$(sql 'SELECT COUNT(*) FROM ea_users')" -gt 0
+          test "$(sql 'SELECT COUNT(*) FROM ea_appointments')" = 0
+          test "$(sql 'SELECT COUNT(*) FROM ea_caldav_journal')" = 0
+          test "$(sql 'SELECT COUNT(*) FROM ea_rdv_operations WHERE id=1 AND sync=0 AND outlook=0 AND notifications=0')" = 1
+          for task in sync notifications outlook; do
+            php index.php console scheduled "$task"
+            test -f "storage/cache/rdv-$task-tick.stamp"
+          done
+          php index.php console migrate
+          echo EMPTY_AGENDA_AND_PAUSED_TASKS_OK

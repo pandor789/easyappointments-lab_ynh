@@ -3,8 +3,9 @@
 source /usr/share/yunohost/helpers
 source "$(dirname -- "${BASH_SOURCE[0]}")/_common.sh" || exit 1
 
-lab_guard
-lab_database_guard
+prod_guard
+prod_database_guard
+[[ "${init_main_permission:-admins}" == admins ]] || ynh_die "Initial setup requires the admins group."
 
 #=================================================
 # DOWNLOAD, CHECK AND UNPACK SOURCE
@@ -13,6 +14,7 @@ ynh_script_progression "Setting up source files..."
 
 ynh_setup_source --dest_dir="$install_dir"
 
+prod_apply_identity || exit 1
 chmod -R 770 "$install_dir/storage"
 
 #=================================================
@@ -37,9 +39,9 @@ chown "$app:$app" "$install_dir/application/config/email.php"
 chmod 600 "$install_dir/application/config/email.php"
 
 # The web administrator selects the tasks to run on each tick.
-lab_configure_smtp_identity || exit 1
-lab_install_workers
-lab_start_timers || exit 1
+prod_configure_smtp_identity || exit 1
+prod_install_workers
+prod_start_timers || exit 1
 
 #=================================================
 # END OF SCRIPT

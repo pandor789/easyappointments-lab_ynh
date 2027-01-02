@@ -3,8 +3,8 @@
 source /usr/share/yunohost/helpers
 source "$(dirname -- "${BASH_SOURCE[0]}")/_common.sh" || exit 1
 
-lab_guard
-lab_database_guard
+prod_guard
+prod_database_guard
 
 ynh_print_info "Declaring files to be backed up..."
 

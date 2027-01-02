@@ -1,5 +1,5 @@
 [Unit]
-Description=EasyAppointments LAB verified appointment notification worker
+Description=EasyAppointments OWAVI verified appointment notification worker
 After=network-online.target mariadb.service
 
 [Service]

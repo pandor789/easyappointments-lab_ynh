@@ -3,10 +3,10 @@
 source /usr/share/yunohost/helpers
 source "$(dirname -- "${BASH_SOURCE[0]}")/_common.sh" || exit 1
 
-lab_guard
-lab_database_guard
-lab_check_kept_config || exit 1
-lab_drain_for_upgrade || exit 1
+prod_guard
+prod_database_guard
+prod_check_kept_config || exit 1
+prod_drain_for_upgrade || exit 1
 
 #=================================================
 # DOWNLOAD, CHECK AND UNPACK SOURCE
@@ -15,18 +15,19 @@ ynh_script_progression "Upgrading source files..."
  
 ynh_setup_source --dest_dir="$install_dir" --full_replace=1 --keep="config.php storage/ application/config/email.php"
 
+prod_apply_identity || exit 1
 chmod -R 770 "$install_dir/storage"
 
-lab_refresh_mail_defaults || exit 1
+prod_refresh_mail_defaults || exit 1
 
 # ynh_setup_source reapplies the manifest group permissions, including to kept files.
 # Restore the private permissions of credentials before starting migration.
 chown "$app:$app" "$install_dir/config.php" "$install_dir/application/config/email.php"
 chmod 600 "$install_dir/config.php" "$install_dir/application/config/email.php"
 
-lab_check_kept_config || exit 1
+prod_check_kept_config || exit 1
 pushd "$install_dir"
-	# Never run migrations as root, or against the production credentials.
+	# Never run migrations as root, or against another instance.
     ynh_exec_as_app php"$php_version" "$install_dir/index.php" console migrate
 popd
 
@@ -39,9 +40,9 @@ ynh_config_add_nginx
 
 ynh_config_add_phpfpm
 
-lab_configure_smtp_identity || exit 1
-lab_install_workers
-lab_resume_timers || exit 1
+prod_configure_smtp_identity || exit 1
+prod_install_workers
+prod_resume_timers || exit 1
 
 #=================================================
 # END OF SCRIPT

@@ -1,1 +1,1 @@
-Gestionnaire de RDV est une instance indépendante d’Easy!Appointments pour YunoHost. Elle inclut la réservation en ligne, la synchronisation bidirectionnelle Baïkal, la lecture Outlook ICS, la gestion des clients et l’historique des déplacements et annulations. Le panneau de messagerie pilote les tâches automatiques, le relais local ou externe et le suivi des notifications. Le LAB prend en charge une identité SMTP YunoHost dédiée.
+Gestionnaire de RDV pour rdv.owavi.com avec Baïkal, Outlook en lecture seule et notifications. Base, messagerie et tâches indépendantes du LAB.

@@ -1,5 +1,5 @@
 [Unit]
-Description=EasyAppointments LAB read-only Outlook ICS polling
+Description=EasyAppointments OWAVI read-only Outlook ICS polling
 After=network-online.target mariadb.service
 
 [Service]

@@ -1,5 +1,5 @@
 <?php
-// YunoHost generates credentials for the LAB app only.
+// YunoHost generates credentials for the OWAVI app only.
 class Config
 {
     const BASE_URL = 'https://__DOMAIN__';

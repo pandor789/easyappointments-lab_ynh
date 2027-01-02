@@ -2,36 +2,36 @@
 
 # A separate package identity is the principal safety barrier. Check before
 # operating on any app data, credentials, webserver or scheduler.
-lab_guard() {
-    [[ "${app:-}" == "easyappointments-lab" ]] || {
-        echo "Refusing to operate on an instance other than easyappointments-lab." >&2
+prod_guard() {
+    [[ "${app:-}" == "owavirdv" ]] || {
+        echo "Refusing to operate on an instance other than owavirdv." >&2
         exit 1
     }
-    [[ "${install_dir:-}" == "/var/www/easyappointments-lab" ]] || {
+    [[ "${install_dir:-}" == "/var/www/owavirdv" ]] || {
         echo "Unexpected application directory; refusing operation." >&2
         exit 1
     }
-    [[ "${domain:-}" != "rdv.owavi.com" ]] || {
-        echo "The production domain rdv.owavi.com is reserved." >&2
+    [[ "${domain:-}" == "rdv.owavi.com" ]] || {
+        echo "This package requires rdv.owavi.com." >&2
         exit 1
     }
 }
 
-lab_database_guard() {
+prod_database_guard() {
     # YunoHost normalizes dashes to underscores for MariaDB identifiers.
-    [[ "${db_name:-}" == "easyappointments_lab" || "${db_name:-}" == "easyappointments-lab" ]] &&
-    [[ "${db_user:-}" == "easyappointments_lab" || "${db_user:-}" == "easyappointments-lab" ]] || {
+    [[ "${db_name:-}" == "owavirdv" ]] &&
+    [[ "${db_user:-}" == "owavirdv" ]] || {
         echo "Unexpected database identity; refusing operation." >&2
         exit 1
     }
 }
 
 # An in-flight SMTP or DAV handoff is not safe to interrupt or replay.
-# This only changes the three LAB timers. Allow even the longest oneshot (240s)
+# This only changes the three OWAVI timers. Allow even the longest oneshot (240s)
 # to finish while its current code and configuration remain available.
-lab_drain_for_upgrade() {
+prod_drain_for_upgrade() {
     local worker load state deadline
-    lab_running_timers=()
+    prod_running_timers=()
     for worker in sync notifications outlook; do
         load=$(systemctl show -p LoadState --value "$app-$worker.timer" 2>/dev/null) || true
         case "$load" in
@@ -39,12 +39,12 @@ lab_drain_for_upgrade() {
             loaded)
                 state=$(systemctl show -p ActiveState --value "$app-$worker.timer") || return 1
                 case "$state" in
-                    active|activating|reloading) lab_running_timers+=("$app-$worker.timer") ;;
+                    active|activating|reloading) prod_running_timers+=("$app-$worker.timer") ;;
                     inactive|deactivating|failed) ;;
-                    *) echo "Cannot determine prior LAB timer state." >&2; return 1 ;;
+                    *) echo "Cannot determine prior OWAVI timer state." >&2; return 1 ;;
                 esac
                 systemctl stop "$app-$worker.timer" || return 1 ;;
-            *) echo "Cannot verify LAB timer $worker." >&2; return 1 ;;
+            *) echo "Cannot verify OWAVI timer $worker." >&2; return 1 ;;
         esac
     done
     rm -f "/etc/yunohost/apps/$app/workers-approved" "/etc/yunohost/apps/$app/outlook-approved" || return 1
@@ -55,10 +55,10 @@ lab_drain_for_upgrade() {
             case "$state" in
                 inactive|failed) break ;;
                 activating|active|deactivating|reloading) ;;
-                *) echo "Unknown state of LAB worker $worker." >&2; return 1 ;;
+                *) echo "Unknown state of OWAVI worker $worker." >&2; return 1 ;;
             esac
             if (( SECONDS >= deadline )); then
-                echo "LAB worker $worker still running. Source replacement cancelled." >&2
+                echo "OWAVI worker $worker still running. Source replacement cancelled." >&2
                 return 1
             fi
             sleep 2
@@ -66,7 +66,7 @@ lab_drain_for_upgrade() {
     done
 }
 
-lab_stop_workers() {
+prod_stop_workers() {
     # Stop timers before services to prevent a trigger while updating.
     local worker
     for worker in sync notifications outlook; do
@@ -76,7 +76,7 @@ lab_stop_workers() {
     rm -f "/etc/yunohost/apps/$app/workers-approved" "/etc/yunohost/apps/$app/outlook-approved"
 }
 
-lab_install_workers() {
+prod_install_workers() {
     local worker suffix
     for worker in sync notifications outlook; do
         for suffix in service timer; do
@@ -86,8 +86,8 @@ lab_install_workers() {
     systemctl daemon-reload
 }
 
-lab_remove_workers() {
-    lab_stop_workers
+prod_remove_workers() {
+    prod_stop_workers
     local worker
     for worker in sync notifications outlook; do
         rm -f "/etc/systemd/system/$app-$worker.service" "/etc/systemd/system/$app-$worker.timer"
@@ -97,7 +97,7 @@ lab_remove_workers() {
 
 # Check what the preserved PHP configuration would actually use, not only
 # YunoHost's settings. Run as the app and do not read or print the password.
-lab_check_kept_config() {
+prod_check_kept_config() {
     ynh_exec_as_app php"$php_version" -d display_errors=0 -r '
         require $argv[1];
         $ok = rtrim(Config::BASE_URL, "/") === "https://" . $argv[2]
@@ -105,20 +105,20 @@ lab_check_kept_config() {
             && Config::DB_NAME === $argv[3]
             && Config::DB_USERNAME === $argv[4];
         if (!$ok) {
-            fwrite(STDERR, "LAB config.php does not match the LAB URL or database. Upgrade stopped.\n");
+            fwrite(STDERR, "OWAVI config.php does not match the OWAVI URL or database. Upgrade stopped.\n");
             exit(1);
         }
     ' -- "$install_dir/config.php" "$domain" "$db_name" "$db_user"
 }
 
 # Systemd owns the clocks. Per-task choices live in the app, outside the web server's privileges.
-lab_start_timers() {
-    lab_guard || return 1
-    lab_database_guard || return 1
+prod_start_timers() {
+    prod_guard || return 1
+    prod_database_guard || return 1
     systemctl enable --now "$app-sync.timer" "$app-outlook.timer" "$app-notifications.timer" || return 1
 }
 
-lab_refresh_mail_defaults() {
+prod_refresh_mail_defaults() {
     local digest mail_file="$install_dir/application/config/email.php"
     # Only migrate known package defaults, never evaluate a custom PHP file as root.
     if [[ -f "$mail_file" && ! -L "$mail_file" ]]; then
@@ -131,33 +131,33 @@ lab_refresh_mail_defaults() {
 }
 
 # Preserve enablement, including timers stopped manually but enabled on boot.
-lab_resume_timers() {
-    lab_guard || return 1
-    lab_database_guard || return 1
+prod_resume_timers() {
+    prod_guard || return 1
+    prod_database_guard || return 1
     local timer
-    for timer in "${lab_running_timers[@]}"; do
+    for timer in "${prod_running_timers[@]}"; do
         systemctl start "$timer" || return 1
     done
 }
 
 # YunoHost owns the password and sender map. No personal secret or Postfix edits.
 # The setting is regenerated into a root-owned file on restore and upgrade.
-lab_configure_smtp_identity() (
+prod_configure_smtp_identity() (
     set +x
     umask 077
-    lab_guard || exit 1
-    local directory=/etc/easyappointments-lab peer sender credential temp
+    prod_guard || exit 1
+    local directory=/etc/owavirdv peer sender credential temp
     sender="$app@${1:-$domain}"
     peer="$(postconf -h myhostname)" || exit 1
-    [[ "$peer" =~ ^[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$ && "$sender" =~ ^easyappointments-lab@[A-Za-z0-9.-]+$ ]] || exit 1
+    [[ "$peer" =~ ^[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$ && "$sender" =~ ^owavirdv@[A-Za-z0-9.-]+$ ]] || exit 1
     credential="$(ynh_app_setting_get --key=mail_pwd)" || exit 1
     if [[ ${#credential} -lt 16 || "$credential" == *$'\n'* || "$credential" == *$'\r'* ]]; then
-        echo "YunoHost did not provision the LAB mail identity." >&2
+        echo "YunoHost did not provision the OWAVI mail identity." >&2
         exit 1
     fi
     if [[ "${YNH_APP_ACTION:-}" == upgrade || "${YNH_APP_ACTION:-}" == install ]]; then
         if [[ "$(postmap -q "$sender" hash:/etc/postfix/app_senders_login_maps)" != "$app" ]]; then
-            echo "YunoHost SMTP sender map does not match the LAB identity." >&2
+            echo "YunoHost SMTP sender map does not match the OWAVI identity." >&2
             exit 1
         fi
     fi
@@ -171,3 +171,13 @@ lab_configure_smtp_identity() (
     chmod 0640 "$temp" || exit 1
     mv -fT -- "$temp" "$directory/smtp" || exit 1
 )
+
+# Read the patch as the installer and run patch under the application UID.
+# Never import another instance's settings, data, tokens or mail credentials.
+prod_apply_identity() {
+    prod_guard
+    prod_database_guard
+    local script_dir
+    script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || return 1
+    ynh_exec_as_app patch --batch --forward --fuzz=0 -p1 -d "$install_dir" < "$script_dir/../conf/production.patch" || return 1
+}

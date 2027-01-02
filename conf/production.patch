@@ -1,0 +1,111 @@
+--- a/application/libraries/Ynh_mail.php
++++ b/application/libraries/Ynh_mail.php
+@@ -3,12 +3,12 @@
+ /** A YunoHost system_user can only authenticate from loopback. Keep its secret out of profiles. */
+ final class Ynh_mail
+ {
+-    private const DIRECTORY = '/etc/easyappointments-lab';
+-    private const ACCOUNT = 'easyappointments-lab';
++    private const DIRECTORY = '/etc/owavirdv';
++    private const ACCOUNT = 'owavirdv';
+ 
+     public static function managed(): bool
+     {
+-        return FCPATH === '/var/www/easyappointments-lab/' || is_dir(self::DIRECTORY);
++        return true;
+     }
+ 
+     public static function address(): string
+@@ -26,7 +26,7 @@
+     public static function visibleSender(?string $value=null): string
+     {
+         $technical = self::address();
+-        $default = $technical==='easyappointments-lab@rdv-test.owavi.com' ? 'rdv@owavi.com' : $technical;
++        $default = $technical==='owavirdv@rdv.owavi.com' ? 'rdv@owavi.com' : $technical;
+         $value ??= $default;
+         if ($value===$technical) return $technical;
+         $domain = explode('@',$default,2)[1];
+@@ -39,7 +39,7 @@
+ 
+     public static function reply(): string
+     {
+-        return self::address() === 'easyappointments-lab@rdv-test.owavi.com' ? 'rdv@owavi.com' : (string)setting('company_email');
++        return self::address() === 'owavirdv@rdv.owavi.com' ? 'rdv@owavi.com' : (string)setting('company_email');
+     }
+ 
+     private static function identity(): array
+--- a/application/libraries/Calendar_subscription.php
++++ b/application/libraries/Calendar_subscription.php
+@@ -45,8 +45,8 @@
+         if (strlen($key) < 16) throw new RuntimeException('Calendar subscription encryption key unavailable.');
+         $tz = new DateTimeZone($provider['timezone']);
+         $calendar = new VCalendar();
+-        $calendar->PRODID = '-//OWAVI//EasyAppointments LAB Calendar//EN';
+-        $calendar->add('X-WR-CALNAME', $provider['calendar_feed_name'] ?? 'Easy!Appointments LAB');
++        $calendar->PRODID = '-//OWAVI//OWAVI Calendar//EN';
++        $calendar->add('X-WR-CALNAME', $provider['calendar_feed_name'] ?? 'Gestionnaire de RDV');
+         $calendar->CALSCALE = 'GREGORIAN';
+         foreach ($rows as $row) {
+             if (!empty($row['is_unavailability']) || (int) $row['id_users_provider'] !== (int) $provider['id']) {
+@@ -59,7 +59,7 @@
+                 throw new RuntimeException('Invalid appointment interval.');
+             }
+             $changed = (!empty($row['update_datetime']) ? strtotime($row['update_datetime'] . ' UTC') : false) ?: $start->getTimestamp();
+-            $uid = hash_hmac('sha256', 'ea-feed-v1:' . $provider['id'] . ':' . $row['id'], $key) . '@easyappointments-lab.invalid';
++            $uid = hash_hmac('sha256', 'ea-feed-v1:' . $provider['id'] . ':' . $row['id'], $key) . '@rdv.owavi.com';
+             $calendar->add('VEVENT', [
+                 'UID' => $uid,
+                 'DTSTART' => gmdate('Ymd\THis\Z', $start->getTimestamp()),
+--- a/application/views/components/backend_footer.php
++++ b/application/views/components/backend_footer.php
+@@ -10,7 +10,7 @@
+         <a id="rdv-credits" href="<?= e(site_url('about')) ?>" class="fw-semibold">
+             <?= config('language') === 'french' ? 'À propos' : 'About' ?>
+         </a>
+-        <span class="ms-2">LAB · <?= e(config('lab_version')) ?></span>
++        <span class="ms-2">RDV · <?= e(config('lab_version')) ?></span>
+     </div>
+ 
+     <div class="mb-3  mb-lg-0">
+--- a/application/views/pages/credits.php
++++ b/application/views/pages/credits.php
+@@ -6,7 +6,7 @@
+         <div class="d-flex flex-wrap justify-content-center align-items-center gap-3 mb-4">
+             <img src="<?= e(asset_url('assets/img/logo.png')) ?>" width="60" height="60" alt="">
+             <div>
+-                <span class="text-primary fw-semibold"><?= $tr('À propos','About') ?> · LAB <?= e(config('lab_version')) ?></span>
++                <span class="text-primary fw-semibold"><?= $tr('À propos','About') ?> · <?= e(config('lab_version')) ?></span>
+                 <h1 class="h3 mt-1 mb-0">Gestionnaire de RDV</h1>
+             </div>
+         </div>
+@@ -24,7 +24,7 @@
+             <a href="https://www.gnu.org/licenses/gpl-3.0.html" rel="noreferrer" target="_blank">GNU GPL v3</a></p>
+         <div class="d-flex justify-content-center flex-wrap gap-3 small">
+             <a href="https://github.com/alextselegidis/easyappointments" rel="noreferrer" target="_blank"><?= $tr('Code source original','Original source') ?></a>
+-            <a href="https://github.com/pandor789/easyappointments/tree/lab/rdv-console-v20" rel="noreferrer" target="_blank"><?= $tr('Code source de cette version','Source for this version') ?></a>
++            <a href="https://github.com/pandor789/easyappointments/tree/f0421981d1528a110fee5c33e5b74960cec27c0d" rel="noreferrer" target="_blank"><?= $tr('Code source de cette version','Source for this version') ?></a>
+         </div>
+         <?php if (can('view', PRIV_APPOINTMENTS)): ?>
+             <div class="mt-4 text-center"><a class="btn btn-outline-primary" href="<?= e(site_url('calendar')) ?>"><?= $tr('Retour au calendrier','Back to calendar') ?></a></div>
+--- a/application/views/components/customer_archive.php
++++ b/application/views/components/customer_archive.php
+@@ -1,7 +1,7 @@
+ <?php $tr = static fn($fr,$en) => config('language') === 'french' ? $fr : $en; ?>
+ <section id="customer-archive" class="card p-3 p-md-4 mb-4" aria-labelledby="archive-title">
+     <h4 id="archive-title"><?= $tr('Clients et rendez-vous', 'Customers and appointments') ?></h4>
+-    <p><?= $tr('L’archive chiffrée comprend les fiches et les rendez-vous EA passés et futurs. Conservez la phrase secrète séparément. La restauration nécessite la même adresse du LAB et le même mot de passe de base de données.', 'The encrypted archive includes customers and all past and future EA appointments. Keep your passphrase separately. Restore requires the same LAB URL and database password.') ?></p>
++    <p><?= $tr('L’archive chiffrée comprend les fiches et les rendez-vous EA passés et futurs. Conservez la phrase secrète séparément. La restauration nécessite la même adresse du site et le même mot de passe de base de données.', 'The encrypted archive includes customers and all past and future EA appointments. Keep your passphrase separately. Restore requires the same site URL and database password.') ?></p>
+     <fieldset id="archive-fields">
+         <label for="archive-pass" class="form-label"><?= $tr('Phrase secrète de l’archive (16 caractères minimum)', 'Archive passphrase (at least 16 characters)') ?></label>
+         <input id="archive-pass" type="password" class="form-control mb-2" minlength="16" maxlength="512" autocomplete="new-password">
+--- a/application/views/pages/mail_center.php
++++ b/application/views/pages/mail_center.php
+@@ -26,7 +26,7 @@
+     'waiting'=>$t('En attente','Waiting'), 'verified'=>$t('Vérification en cours','Verifying'),
+ ];
+ $issues = [
+-    'identity'=>$t('Identité SMTP indisponible. Vérifiez le provisionnement YunoHost du LAB ou sélectionnez un relais externe.','Application SMTP identity unavailable. Check provisioning or select an external relay.'),
++    'identity'=>$t('Identité SMTP indisponible. Vérifiez le provisionnement YunoHost de l’application ou sélectionnez un relais externe.','Application SMTP identity unavailable. Check provisioning or select an external relay.'),
+     'locked'=>$t('Profil SMTP illisible. Saisissez de nouveau les réglages.','Cannot read the SMTP profile. Re-enter settings.'),
+     'protocol'=>$t('Le transport actif est différent de SMTP.','SMTP is not the active transport.'),
+     'host'=>$t('Le serveur ou le port SMTP est absent, invalide ou neutralisé.','SMTP host or port missing, invalid or disabled.'),

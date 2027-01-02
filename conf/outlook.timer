@@ -1,5 +1,5 @@
 [Unit]
-Description=EasyAppointments LAB Outlook snapshot refresh every five minutes
+Description=EasyAppointments OWAVI Outlook snapshot refresh every five minutes
 
 [Timer]
 OnBootSec=300s

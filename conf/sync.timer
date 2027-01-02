@@ -1,5 +1,5 @@
 [Unit]
-Description=EasyAppointments LAB sync each minute
+Description=EasyAppointments OWAVI sync each minute
 
 [Timer]
 OnBootSec=60s

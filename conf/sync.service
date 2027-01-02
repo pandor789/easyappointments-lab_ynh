@@ -1,5 +1,5 @@
 [Unit]
-Description=EasyAppointments LAB CalDAV inbound sync
+Description=EasyAppointments OWAVI CalDAV inbound sync
 After=network-online.target mariadb.service
 
 [Service]

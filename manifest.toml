@@ -1,8 +1,8 @@
 packaging_format = 2
-id = "easyappointments-lab"
-name = "Easy!Appointments LAB"
-description.en = "Isolated OWAVI staging instance for Baikal and read-only Outlook calendars"
-description.fr = "Instance de préproduction OWAVI isolée pour Baïkal et Outlook en lecture seule"
+id = "owavirdv"
+name = "Gestionnaire de RDV"
+description.en = "OWAVI appointment scheduling with Baikal and read-only Outlook calendars"
+description.fr = "Gestionnaire de rendez-vous OWAVI avec Baïkal et Outlook en lecture seule"
 version = "1.6.1~ynh31"
 maintainers = ["pandor789"]
 
@@ -57,7 +57,7 @@ ram.runtime = "100M"
     calendar_feed.auth_header = false
 
     [resources.apt]
-    packages = "mariadb-server, php8.5-mbstring, php8.5-gd, php8.5-curl, php8.5-mysql, php8.5-xml"
+    packages = "patch, mariadb-server, php8.5-mbstring, php8.5-gd, php8.5-curl, php8.5-mysql, php8.5-xml"
 
     [resources.database]
     type = "mysql"
