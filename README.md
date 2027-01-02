@@ -12,7 +12,7 @@ Paquet YunoHost pour **rdv.owavi.com** uniquement. Cette branche de production r
 
 Les calendriers et les boîtes de réception restent des ressources extérieures. Deux applications isolées peuvent agir sur les mêmes données si elles reçoivent les mêmes accès.
 
-## Mise à jour depuis la production 32
+## Mise à jour depuis la production 33
 
 Vérifiez que l’application installée est bien **owavirdv** sur **rdv.owavi.com**. La commande suivante crée une sauvegarde avant de lancer la mise à jour.
 
@@ -22,7 +22,7 @@ sudo yunohost app upgrade owavirdv -u https://github.com/pandor789/easyappointme
 sudo yunohost app info owavirdv
 ```
 
-Le français et l’affichage 24 h deviennent les valeurs par défaut. Les nouveaux abonnements sont facultatifs. Conservez les réglages existants et suivez le [contrôle après mise à jour](doc/POST_UPGRADE_fr.md). Les instructions de première installation ne concernent pas les mises à jour.
+La version 34 rétablit les droits de lecture du serveur web sur les scripts et styles corrigés. Un seul calendrier CalDAV bidirectionnel et deux abonnements Outlook en lecture seule sont disponibles par organisateur. Les tâches en pause le restent. Conservez les réglages existants et suivez le [contrôle après mise à jour](doc/POST_UPGRADE_fr.md). Les instructions de première installation ne concernent pas les mises à jour.
 
 ## Première installation privée
 

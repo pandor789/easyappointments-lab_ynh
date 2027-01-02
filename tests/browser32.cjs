@@ -74,6 +74,8 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
    console.log('FIELD_SUMMARY_OK',w);
    await page.goto(base+'caldav_settings');await page.waitForSelector('#baikal-provider');
    assert.equal(await page.locator('#rdv-dav2').count(),0);
+   await page.waitForSelector('#baikal-worker');
+   assert.match(await page.innerText('#baikal-worker'),/en pause|paused/);
    await page.goto(base+'outlook_settings');await page.waitForSelector('#outlook-ics-url');
    assert.equal(await page.locator('[href*="slot=dav2"]').count(),0);
    await page.goto(base+'outlook_settings?slot=outlook2');await page.waitForSelector('#outlook-ics-url');
@@ -92,9 +94,12 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
      await page.check('#display-cookie-notice');
      const [answer]=await Promise.all([page.waitForResponse(r=>r.url().includes('legal_settings/save')),page.click('#save-settings')]);
      assert(answer.ok());
+     const sent=new URLSearchParams(answer.request().postData());
+     console.log('LEGAL_SAVE',sent.get('legal_settings[1][value]')?.slice(0,70),(await answer.text()).slice(0,130));
      await page.reload();
    }
    await page.waitForSelector('#save-settings:enabled');
+   console.log('LEGAL_RELOAD',await page.evaluate(()=>vars('legal_settings').find(x=>x.name==='cookie_notice_content')?.value?.slice(0,70)));
    assert((await contents.first().innerText()).includes('Essai technique 34'));
    assert(await page.isChecked('#display-cookie-notice'));
    console.log('LEGAL_EDITOR_OK',w);

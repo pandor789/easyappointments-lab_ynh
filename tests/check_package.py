@@ -151,6 +151,8 @@ rm() { :; }
     isolated = scripts / "_common.sh"
     private = path / "private"
     isolated.write_text(common.read_text().replace("directory=/etc/owavirdv", "directory="+str(private)))
+    with isolated.open("a") as helper:
+        helper.write("\nprod_publish_assets() { echo publish >> \"$TEST_TRACE\"; }\n")
     assert 'postconf -e' not in common.read_text()
     assert 'postmap -q ' in common.read_text()
     identity = private / 'smtp'
@@ -190,7 +192,7 @@ rm() { :; }
     subprocess.run(["bash", "-eu", str(scripts / "upgrade")],
                    cwd=scripts, env=env, check=True)
     trace = (path / "trace").read_text().splitlines()
-    assert "patch" in trace
+    assert "patch" in trace and trace.index("patch") < trace.index("publish")
     resume = trace[trace.index('wait'):]
     assert [line for line in resume if line.startswith('start ')]==['start owavirdv-sync.timer','start owavirdv-notifications.timer']
     assert not any(line.startswith(('enable ','disable ')) for line in resume)
@@ -228,6 +230,8 @@ rm() { :; }
                             cwd=archive, env=env)
     assert result.returncode != 0 and (path / "trace").read_text() == trace_before
     (scripts / "_common.sh").write_text(common.read_text().replace("directory=/etc/owavirdv", "directory="+str(private)))
+    with isolated.open("a") as helper:
+        helper.write("\nprod_publish_assets() { echo publish >> \"$TEST_TRACE\"; }\n")
     (scripts / "install").write_text(install.replace("source /usr/share/yunohost/helpers",'source "$TEST_HELPERS"'))
     for domain,perm,success in [("rdv-test.owavi.com","admins",False),("rdv.owavi.com","visitors",False),("rdv.owavi.com","admins",True)]:
         trace_before = (path/"trace").read_text()

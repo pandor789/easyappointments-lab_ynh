@@ -135,6 +135,21 @@
  
              $this->customers_model->only($customer, $this->allowed_customer_fields);
  
+--- a/application/controllers/Caldav_settings.php
++++ b/application/controllers/Caldav_settings.php
+@@ -221,7 +221,12 @@
+                 }
+             }
+ 
++            require_once APPPATH . 'libraries/Rdv_operations.php';
++            $operations = Rdv_operations::row();
++            $tick = FCPATH . 'storage/cache/rdv-sync-tick.stamp';
+             json_response(['success' => true, 'enabled' => $enabled,
++                'sync_task_enabled' => !empty($operations['sync']),
++                'sync_tick' => is_file($tick) ? gmdate('c',filemtime($tick)) : null,
+                 'google_enabled' => filter_var($settings['google_sync'] ?? false, FILTER_VALIDATE_BOOLEAN),
+                 'url' => $enabled ? (string) $settings['caldav_url'] : '',
+                 'username' => $enabled ? (string) $settings['caldav_username'] : '',
 --- a/application/controllers/Calendar.php
 +++ b/application/controllers/Calendar.php
 @@ -270,7 +270,7 @@
@@ -1353,7 +1368,17 @@
              <div id="baikal-feedback" class="alert" role="status" aria-live="polite" hidden></div>
  
              <div class="card mb-4">
-@@ -51,7 +54,7 @@
+@@ -34,6 +37,9 @@
+                     <div class="border-top mt-3 pt-3">
+                         <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+                             <span id="baikal-status" class="badge text-bg-secondary"><?= $t('État inconnu', 'Status unknown') ?></span>
++                            <strong id="baikal-worker" class="badge text-bg-secondary" aria-live="polite"></strong>
++                            <a class="small" href="<?= e(site_url('mail_center')) ?>"><?= $t('Tâches automatiques', 'Automatic tasks') ?></a>
++                            <span id="baikal-tick" class="small text-muted"></span>
+                             <span id="baikal-current-url" class="text-muted small text-break"></span>
+                         </div>
+                         <div class="row g-3">
+@@ -51,7 +57,7 @@
                              </div>
                          </div>
                          <div id="baikal-held-warning" class="alert alert-warning mt-3 mb-0" hidden>
@@ -1362,7 +1387,7 @@
                              <strong id="baikal-held">—</strong>.
                              <?= $t('Ces éléments sont protégés et ne bloquent pas la synchronisation normale.', 'These entries are held and do not block normal synchronization.') ?>
                          </div>
-@@ -78,15 +81,15 @@
+@@ -78,15 +84,15 @@
                      <h5 id="calendar-identity-heading"><?= $t('Identité des calendriers et libellé des rendez-vous', 'Calendar identity and appointment titles') ?></h5>
                      <div class="row g-3">
                          <div class="col-md-6">
@@ -1383,7 +1408,7 @@
                              <select class="form-select" id="calendar-title-format" disabled>
                                  <option value="service"><?= $t('Nom du calendrier · Service', 'Calendar name · Service') ?></option>
                                  <option value="service_client"><?= $t('Nom du calendrier · Service · Client', 'Calendar name · Service · Customer') ?></option>
-@@ -96,13 +99,13 @@
+@@ -96,13 +102,13 @@
                          </div>
                          <div class="col-md-4 d-flex align-items-end"><button class="btn btn-outline-primary" type="button" id="calendar-identity-save" disabled><?= $t('Enregistrer les noms', 'Save names') ?></button></div>
                      </div>
@@ -1400,7 +1425,7 @@
                      <p class="form-text mb-0" id="remote-cancel-enabled"><?= $t('La suppression vérifiée est prioritaire sur les modifications locales. Retrouvez la dernière version dans l’historique. Les clients sont prévenus pour les rendez-vous à venir si les e-mails sont activés et leur adresse valide.', 'Confirmed deletions take priority over local edits. Find the last version in history. Future bookings with a valid address trigger mail if customer notifications are enabled.') ?></p>
                      <?php if (session('role_slug')===DB_SLUG_ADMIN): ?>
                      <a class="btn btn-outline-primary mt-3" href="<?= e(site_url('deleted_appointments')) ?>"><?= $t('Historique des suppressions','Deletion history') ?></a>
-@@ -116,8 +119,8 @@
+@@ -116,8 +122,8 @@
                  <div class="card-body">
                      <div class="d-flex flex-wrap gap-2 justify-content-between align-items-start">
                          <div>
@@ -1411,7 +1436,7 @@
                              <p class="small mb-2"><?= $t('Seuls les rendez-vous clients, sans noms, notes ni liens privés, sont inclus. Les blocages internes et événements externes ne sont pas publiés.', 'Only customer appointments, without names, notes or private links, are included. Internal restrictions and external events are not published.') ?></p>
                              <strong id="ea-subscription-status" class="small" role="status" aria-live="polite">—</strong>
                          </div>
-@@ -154,7 +157,7 @@
+@@ -154,7 +160,7 @@
                      </div>
                      <div class="row g-2 mt-3">
                          <div class="col-md-4"><div class="border rounded p-3 h-100">
@@ -1420,7 +1445,7 @@
                              <div class="small"><?= $t('Rendez-vous clients uniquement en sortie', 'Only customer appointments exported') ?></div>
                          </div></div>
                          <div class="col-md-4"><div class="border rounded p-3 h-100">
-@@ -168,7 +171,7 @@
+@@ -168,7 +174,7 @@
                              <div id="supervision-notification-counts" class="small mt-1">—</div>
                          </div></div>
                      </div>
@@ -1429,7 +1454,7 @@
                      <div id="supervision-results" hidden>
                          <p id="supervision-scope" class="small fw-semibold" role="status" aria-live="polite"></p>
                          <div id="supervision-summary" class="border rounded p-3 mb-3"></div>
-@@ -198,7 +201,7 @@
+@@ -198,7 +204,7 @@
                      </div>
                      <div id="held-review-results" hidden>
                          <div id="held-review-summary" class="small fw-semibold my-3" role="status" aria-live="polite"></div>
@@ -1438,7 +1463,7 @@
                          <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
                              <button id="held-review-all" type="button" class="btn btn-primary" disabled>
                                  <i class="fas fa-search me-2"></i><?= $t('Vérifier toutes les lignes de cette page', 'Verify all rows on this page') ?>
-@@ -223,7 +226,7 @@
+@@ -223,7 +229,7 @@
                                      <tr>
                                          <th scope="col"><?= $t('Correspondance', 'Mapping') ?></th>
                                          <th scope="col"><?= $t('Situation locale et doublons', 'Local evidence and duplicates') ?></th>
@@ -1447,7 +1472,7 @@
                                          <th scope="col"><?= $t('Traitement recommandé', 'Proposed handling') ?></th>
                                      </tr>
                                  </thead>
-@@ -248,7 +251,7 @@
+@@ -248,7 +254,7 @@
                              <label for="baikal-url" class="form-label"><?= $t('Adresse CalDAV du serveur', 'Server CalDAV address') ?></label>
                              <input id="baikal-url" class="form-control" type="url" required
                                  placeholder="https://caldav.example.org/baikal/dav.php/" autocomplete="off">
@@ -2152,7 +2177,21 @@
          $('#calendar-title-format').val(current?.identity?.format || 'service');
          const recent = current?.remote_cancellations || [];
          const list = document.getElementById('remote-cancellations-list');
-@@ -733,7 +733,7 @@
+@@ -559,6 +559,13 @@
+             });
+         }
+         $('#baikal-current-url').text(current?.url || '');
++        const active = current?.sync_task_enabled;
++        $('#baikal-worker').toggleClass('text-bg-secondary',active !== false)
++            .toggleClass('text-bg-warning',active === false)
++            .text(!current ? '' : active ? t('Tâche automatique activée','Automatic task enabled')
++                : t('Tâche automatique en pause','Automatic task paused'));
++        $('#baikal-tick').text(current?.sync_tick ? t('Dernier réveil du minuteur · ','Last timer wake-up · ') +
++            new Date(current.sync_tick).toLocaleString(fr ? 'fr-FR' : undefined) : '');
+         $('#baikal-pending').text(current ? current.pending : '—');
+         $('#baikal-conflicts').text(current ? current.conflicts : '—');
+         $('#baikal-held').text(current ? current.held || 0 : '—');
+@@ -733,7 +740,7 @@
          }));
  
          $('#baikal-disconnect').on('click', () => {

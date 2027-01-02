@@ -180,4 +180,42 @@ prod_apply_identity() {
     local script_dir
     script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || return 1
     ynh_exec_as_app patch --batch --forward --fuzz=0 -p1 -d "$install_dir" < "$script_dir/../conf/production.patch" || return 1
+    prod_publish_assets "$script_dir/../conf/production.patch" || return 1
+}
+
+# A replacement written by patch as the app user can lose the www-data group
+# set by ynh_setup_source. Only grant read access to public patched CSS and JS.
+prod_publish_assets() {
+    local patch_file="$1"
+    python3 -I -B - "$install_dir" "$app" "$patch_file" <<'PYASSET'
+import os, pwd, grp, stat, sys, re
+base, app, patch = sys.argv[1:]
+uid = pwd.getpwnam(app).pw_uid
+gid = grp.getgrnam('www-data').gr_gid
+flags = os.O_RDONLY | os.O_NOFOLLOW
+root = os.open(base, flags | os.O_DIRECTORY)
+with open(patch, encoding='utf-8') as stream:
+    paths = {line[6:].strip() for line in stream if line.startswith('+++ b/assets/')}
+if not paths:
+    raise SystemExit('Missing public asset list.')
+for path in sorted(paths):
+    if not re.fullmatch(r'assets/(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_.-]+[.](?:js|css)',path):
+        raise SystemExit('Unexpected asset path.')
+    parts = path.split('/')
+    parent = os.dup(root)
+    for folder in parts[:-1]:
+        sub = os.open(folder, flags | os.O_DIRECTORY, dir_fd=parent)
+        os.close(parent)
+        parent = sub
+    fd = os.open(parts[-1],flags | os.O_NONBLOCK,dir_fd=parent)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or info.st_uid!=uid:
+        raise SystemExit('Unexpected owner or type for '+path)
+    os.fchown(fd,-1,gid)
+    os.fchmod(fd,0o640)
+    os.close(fd)
+    os.close(parent)
+os.close(root)
+print('Static assets readable by www-data:',len(paths))
+PYASSET
 }

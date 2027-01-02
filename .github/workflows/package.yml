@@ -199,6 +199,19 @@ jobs:
             [[ "$1" == patch && "${!#}" == /var/www/owavirdv ]]
             command "${@:1:$#-1}" "$fixture"
           }
+          # Reproduce an app-owned patch with no nginx access, then run the production asset fix.
+          prod_publish_assets() {
+            local patch_file="$1"
+            local test_root
+            test_root="$(mktemp -d)"
+            chmod 711 "$test_root"
+            cp -r "$fixture/assets" "$test_root/"
+            chmod 600 "$test_root/assets/js/utils/ui.js"
+            ! sudo -u www-data test -r "$test_root/assets/js/utils/ui.js"
+            sudo bash -c 'source scripts/_common.sh; install_dir="$1"; app="$2"; prod_publish_assets "$3"' test "$test_root" "$(id -un)" "$patch_file"
+            while read -r f; do sudo -u www-data test -r "$test_root/$f"; done < <(awk '/^\+\+\+ b\/assets\// {print substr($2,3)}' "$patch_file")
+            echo PATCHED_NGINX_ASSETS_OK
+          }
           prod_apply_identity
           ! grep -REn 'easyappointments-lab|rdv-test[.]owavi[.]com' "$fixture/application/" --include='*.php' || exit 1
           grep -q 'owavirdv' "$fixture/application/libraries/Ynh_mail.php"
