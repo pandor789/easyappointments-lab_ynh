@@ -4,6 +4,8 @@ On rdv-test.owavi.com the YunoHost profile now displays rdv@owavi.com by default
 
 Open **Settings → Mail and notifications**. Check the preview and reply address. **Test and save sender** sends a test to your account and saves the profile upon acceptance, keeping task choices unchanged. Use **Test delivery to another mailbox** for a separate external check. Wait one minute between tests.
 
-In **Calendar → Appointment list**, check customer and provider mail separately. Relay acceptance does not guarantee inbox delivery. Review pending jobs before enabling the notification queue. All eligible jobs may resume. SMTP tests can succeed while the queue is paused.
+In **Calendar → Appointment list**, check customer and organizer mail separately. Relay acceptance does not guarantee inbox delivery. Review pending jobs before enabling the notification queue. All eligible jobs may resume. SMTP tests can succeed while the queue is paused.
 
-For an upcoming appointment, open the editor, save any changes, then use the resend action. Check the time and addresses and select the customer, the provider or both. Confirmation submits mail immediately even if the queue is paused.
+For an upcoming appointment, open the editor, save any changes, then use the resend action. Check the time and addresses and select the customer, the organizer or both. Confirmation submits mail immediately even if the queue is paused.
+
+Appointment confirmations, updates and cancellations use a new layout for French and English recipients. Check each organizer’s language and time zone. Existing settings are preserved. Keep private appointment links confidential.

@@ -48,12 +48,16 @@ jobs:
               assert required <= names, required - names
               assert {"application/libraries/Mail_attempt.php","application/migrations/075_create_mail_attempts.php","application/controllers/Mail_center.php","application/views/pages/mail_center.php"} <= names
               assert b"mail_center" in archive.read("application/views/components/settings_nav.php")
-              assert b"~ynh27" in archive.read("application/config/app.php")
+              assert b"~ynh28" in archive.read("application/config/app.php")
               assert "application/libraries/Appointment_delivery.php" in names
               assert b"resend_confirmation" in archive.read("application/controllers/Calendar.php")
               assert b"rdv-resend" in archive.read("assets/js/components/appointments_modal.min.js")
               assert b"rdv-mail-status" in archive.read("assets/js/pages/provider_agenda.min.js")
               assert b"rdv-queue-paused" in archive.read("application/views/pages/mail_center.php")
+              assert "application/views/emails/appointment_letter.php" in names
+              assert b"Appointment_letter::compose" in archive.read("application/libraries/Email_messages.php")
+              assert b"Organisateur" in archive.read("application/language/french/translations_lang.php")
+              assert "application/libraries/Appointment_letter.php" in names
               assert b"visibleSender" in archive.read("application/libraries/Ynh_mail.php")
               assert b"rdv-preview-from" in archive.read("assets/js/pages/rdv_operations.min.js")
               assert b"rdv-external-probe" in archive.read("application/views/pages/mail_center.php")
