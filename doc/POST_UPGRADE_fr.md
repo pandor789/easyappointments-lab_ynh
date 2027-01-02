@@ -1,3 +1,13 @@
+## Version 40 · Contacts et rappels Free Mobile
+
+**Fiche Client.vcf** — Les courriels de création, de modification et de renvoi destinés à l’organisateur incluent une vCard 4.0, même si l’invitation ICS est omise pour éviter une seconde copie Baïkal. La fiche comporte le nom, les coordonnées disponibles, l’organisation renseignée à la réservation et la catégorie Client. Elle ne contient ni notes ni lien de gestion. Enregistrez la pièce jointe dans votre carnet CardDAV Baïkal depuis votre logiciel de contacts. Le rapprochement des doublons et l’affichage des catégories dépendent du logiciel. Aucun accès en écriture à votre carnet n’est demandé.
+
+**SMS** — Après la migration 083, aucun profil n’est activé. Dans l’espace abonné Free Mobile, activez « Notifications par SMS » dans Mes options. Dans Paramètres → Intégrations → API SMS Free Mobile, choisissez l’organisateur, indiquez l’identifiant à huit chiffres et la clé de notification de sa ligne. Gardez cette clé privée. Enregistrez, puis utilisez « Envoyer un SMS de test » et vérifiez sa réception sur la bonne ligne avant d’activer les rappels. Le test utilise les derniers accès enregistrés. Pour changer de ligne, remplacez les deux valeurs.
+
+Choisissez un ou deux délais de 1 à 10 080 minutes. Par exemple, pour une alerte la veille et une seconde 15 minutes avant, saisissez 1440 et 15. Le second délai doit être inférieur au premier. Le nom, le service et la date dans le fuseau de l’organisateur figurent dans le SMS. Les coordonnées sont facultatives. Enregistrez avec « Activer les rappels automatiques » et vérifiez que la tâche Notifications est active dans Messagerie et notifications.
+
+Les échéances sont recalculées depuis les rendez-vous locaux. Une échéance antérieure à l’activation ou dépassée de plus de cinq minutes est ignorée. En cas de retour réseau incertain, il n’y a pas de renvoi automatique. Le journal des 30 derniers jours conserve les références techniques et les résultats sans le texte des SMS. « Accepté par Free Mobile » ne prouve pas la réception. Aucun SMS n’est adressé aux clients. Le module correspondant figure en attente dans « Autres intégrations ».
+
 ## Version 39 · Liste des rendez-vous
 
 Dans Agenda → Liste des rendez-vous, choisissez un organisateur. Sous la pagination, ouvrez « Zone de danger » pour accéder à la sauvegarde et aux options de suppression. Le volet se referme au changement d’organisateur. Les droits, l’aperçu et les confirmations restent identiques. Les filtres de la liste ne limitent pas la suppression.

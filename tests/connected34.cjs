@@ -90,6 +90,29 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
   await page.selectOption('#rdv-provider','');
   assert(await footer.evaluate(el=>el.hidden && !el.open));
   assert.deepEqual(maintenance,['preview']);
+  await page.goto(base+'integrations');
+  assert.equal(await page.locator('#other-integrations #client-sms-integration').count(),1);
+  assert.equal(await page.locator('#client-sms-integration a').count(),0);
+  await page.click('#free-sms-integration a');
+  await page.waitForSelector('#sms-settings');
+  assert.equal(await page.isChecked('[name=enabled]'),false);
+  await page.fill('[name=free_user]','12345678');
+  await page.fill('[name=free_key]','fake-private-token');
+  await page.fill('[name=second_delay]','15');
+  await page.click('#sms-settings button');
+  await page.waitForSelector('#rdv-sms [role=status]:has-text("enregistrés")');
+  assert(!(await page.content()).includes('fake-private-token'));
+  assert.equal(await page.inputValue('[name=free_key]'),'');
+  assert.equal(await page.inputValue('[name=second_delay]'),'15');
+  for(const width of [1440,820,390]){
+    await page.setViewportSize({width,height:840});
+    assert(await page.locator('#sms-settings').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
+  await page.click('#rdv-sms details summary');
+  await page.check('#rdv-sms [name=confirm]');
+  await page.click('#rdv-sms details button');
+  await page.waitForSelector('#rdv-sms [role=status]:has-text("retiré")');
+  console.log('FREE_MOBILE_ADMIN_AND_PLACEHOLDER_OK');
   assert.deepEqual(errors,[]);
   console.log('CONNECTED_VIEW_AND_SYNC_BUTTON_OK');
  }catch(e){console.error(e.message.slice(0,400),page.url(),(await page.locator('body').innerText()).slice(0,610));process.exitCode=1}

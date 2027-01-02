@@ -116,7 +116,7 @@
  $config['version'] = '1.6.1'; // This must be changed manually.
  
 -$config['lab_version'] = $config['version'] . '~ynh31';
-+$config['lab_version'] = $config['version'] . '~ynh39';
++$config['lab_version'] = $config['version'] . '~ynh40';
  
  $config['url'] = Config::BASE_URL;
  
@@ -641,14 +641,108 @@
          }
          response('Outlook poll completed. Inspect individual subscription status in Integrations.' . PHP_EOL);
      }
+@@ -192,6 +200,12 @@
+             case 'sync': $this->sync(); break;
+             case 'outlook': $this->outlook_sync(); break;
+             case 'notifications':
++                try {
++                    require_once APPPATH.'libraries/Free_sms.php';
++                    Free_sms::process();
++                } catch (Throwable $e) {
++                    log_message('error','SMS worker unavailable.');
++                }
+                 if (empty($control['profile'])) throw new RuntimeException('Select a verified relay first.');
+                 $this->appointment_notifications();
+                 break;
+--- /dev/null
++++ b/application/controllers/Free_mobile.php
+@@ -0,0 +1,76 @@
++<?php defined('BASEPATH') or exit('No direct script access allowed');
++require_once APPPATH.'libraries/Free_sms.php';
++require_once APPPATH.'libraries/Rdv_operations.php';
++
++class Free_mobile extends EA_Controller
++{
++    public function __construct()
++    {
++        parent::__construct();
++        if (!session('user_id') || session('role_slug')!==DB_SLUG_ADMIN ||
++            cannot('edit',PRIV_SYSTEM_SETTINGS) || cannot('edit',PRIV_USERS)) show_error('Forbidden',403);
++        $this->output->set_header('Cache-Control: no-store, private');
++        $this->output->set_header('Referrer-Policy: no-referrer');
++        $this->load->model('providers_model');
++        $this->load->model('roles_model');
++        $this->load->library('accounts');
++    }
++
++    private function organizers(): array
++    {
++        $names=[];
++        foreach ($this->providers_model->get() as $p) {
++            $id=(int)$p['id'];
++            if (can_manage_provider($id)) $names[$id]=trim($p['first_name'].' '.$p['last_name']);
++        }
++        return $names;
++    }
++
++    public function index(): void
++    {
++        method('get');
++        $names=$this->organizers();
++        $id=(int)request('provider_id',0) ?: (int)array_key_first($names);
++        if ($id && !isset($names[$id])) show_error('Forbidden',403);
++        $user=session('user_id');
++        html_vars(['page_title'=>'API SMS Free Mobile','active_menu'=>PRIV_SYSTEM_SETTINGS,
++            'user_display_name'=>$this->accounts->get_user_display_name($user),
++            'privileges'=>$this->roles_model->get_permissions_by_slug(session('role_slug')),
++            'sms_names'=>$names,'sms_id'=>$id,'sms_status'=>$id ? Free_sms::status($id) : [],
++            'sms_running'=>!empty(Rdv_operations::row()['notifications']),
++            'sms_feedback'=>$this->session->flashdata('sms_feedback')]);
++        script_vars(['user_id'=>$user,'role_slug'=>session('role_slug')]);
++        $this->load->view('pages/free_mobile');
++    }
++
++    public function update(): void
++    {
++        method('post');
++        $value=fn($key)=>is_string($v=$this->input->post($key)) ? trim($v) : '';
++        $id=(int)$value('provider_id');
++        if (!$id || !isset($this->organizers()[$id])) show_error('Forbidden',403);
++        try {
++            switch ($value('action')) {
++                case 'save':
++                    $second=$value('second_delay');
++                    if (!ctype_digit($value('first_delay')) || ($second!=='' && !ctype_digit($second))) throw new InvalidArgumentException();
++                    Free_sms::save($id,$value('free_user'),$value('free_key'),(int)$value('first_delay'),
++                        $second===''?null:(int)$second,$value('contact')==='1',$value('enabled')==='1');
++                    $code='saved';
++                    break;
++                case 'test':
++                    $code=Free_sms::probe($id);
++                    break;
++                case 'forget':
++                    if ($value('confirm')!=='1') throw new InvalidArgumentException();
++                    Free_sms::forget($id);
++                    $code='removed';
++                    break;
++                default: throw new InvalidArgumentException();
++            }
++        } catch (InvalidArgumentException $e) { $code='invalid_input'; }
++        catch (Throwable $e) { $code='error'; }
++        $this->session->set_flashdata('sms_feedback',$code);
++        redirect('free_mobile?provider_id='.$id,'location',303);
++    }
++}
 --- a/application/controllers/Integrations.php
 +++ b/application/controllers/Integrations.php
-@@ -66,8 +66,8 @@
+@@ -66,8 +66,10 @@
  
          // Report only configuration flags, never tokens, identities or endpoint details.
          $configured=[
 -            'baikal'=>(bool)$this->db->where('caldav_sync',1)->count_all_results('user_settings'),
 -            'outlook'=>$this->db->table_exists('outlook_sources') && $this->db->count_all('outlook_sources')>0,
++            'free-sms'=>$this->db->table_exists('rdv_sms_profiles') && (bool)$this->db->where('enabled',1)->count_all_results('rdv_sms_profiles'),
++            'client-sms'=>false,
 +            'baikal'=>($this->db->table_exists('dav_secondary') && $this->db->count_all('dav_secondary')>0) || (bool)$this->db->where('caldav_sync',1)->count_all_results('user_settings'),
 +            'outlook'=>($this->db->table_exists('outlook_secondary') && $this->db->count_all('outlook_secondary')>0) || $this->db->table_exists('outlook_sources') && $this->db->count_all('outlook_sources')>0,
              'mirotalk'=>setting('owavi_mirotalk_enabled','0')==='1',
@@ -1537,6 +1631,278 @@
 +            if (empty($fresh['settings']['caldav_sync']) || self::form($fresh)['version']!==$version) throw new RuntimeException('Changed source.');
 +            return self::classify($fresh,$events,$rules,$save);
 +        } finally { Caldav_journal::unlock(); }
++    }
++}
+--- /dev/null
++++ b/application/libraries/Client_card.php
+@@ -0,0 +1,51 @@
++<?php defined('BASEPATH') or exit('No direct script access allowed');
++
++use Sabre\VObject\Component\VCard;
++
++/** One contact per customer, independent of meeting date or calendar UID. */
++final class Client_card
++{
++    public static function clean(?string $value): string
++    {
++        return trim(preg_replace('/[\p{Cc}\p{Cf}\s]+/u',' ',(string)$value) ?? '');
++    }
++
++    public static function phone(array $customer): string
++    {
++        $phone=self::clean($customer['phone_number']??'');
++        $digits=preg_replace('/\D/','',$phone);
++        return !$digits || preg_match('/^1?0+$/D',$digits) ? '' : $phone;
++    }
++
++    public static function build(array $customer,array $booking): ?string
++    {
++        $id=(int)($customer['id']??0);
++        if (!$id || $id!==(int)($booking['id_users_customer']??0)) return null;
++        $first=self::clean($customer['first_name']??'');
++        $last=self::clean($customer['last_name']??'');
++        $name=trim($first.' '.$last);
++        $email=trim($customer['email']??'');
++        if (!filter_var($email,FILTER_VALIDATE_EMAIL)) $email='';
++        $phone=self::phone($customer);
++        if (!$name && !$email && !$phone) return null;
++        $org=self::clean($booking['owavi_organisation']??'');
++        $card=new VCard();
++        $card->VERSION='4.0';
++        $card->UID='urn:owavirdv:client:'.hash('sha256',Config::BASE_URL.'|'.$id);
++        $card->FN=$name ?: ($email ?: $phone);
++        $card->add('N',[$last,$first,'','','']);
++        $card->add('CATEGORIES',['Client']);
++        if ($email) $card->add('EMAIL',$email);
++        if ($phone) $card->add('TEL',$phone,['VALUE'=>'text']);
++        if ($org) $card->add('ORG',[$org]);
++        return $card->serialize();
++    }
++
++    public static function attach(object $mailer,string $audience,string $to,array $p,array $c,array $a): void
++    {
++        if ($audience!=='provider' || empty($p['email']) || strcasecmp(trim($to),trim($p['email']))!==0 ||
++            (int)($a['id_users_provider']??0)!==(int)($p['id']??-1)) return;
++        $vcf=self::build($c,$a);
++        if ($vcf!==null) $mailer->addStringAttachment($vcf,'Client.vcf','base64','text/vcard');
++    }
++}
+--- a/application/libraries/Email_messages.php
++++ b/application/libraries/Email_messages.php
+@@ -17,6 +17,7 @@
+ 
+ require_once APPPATH . 'libraries/Rdv_operations.php';
+ require_once __DIR__.'/Appointment_letter.php';
++require_once __DIR__.'/Client_card.php';
+ 
+ /**
+  * Email messages library.
+@@ -141,6 +142,11 @@
+             $php_mailer->addStringAttachment($ics_stream, $attachment, PHPMailer::ENCODING_BASE64, 'text/calendar');
+         }
+ 
++        try {
++            Client_card::attach($php_mailer,$audience,$recipient_email,$provider,$customer,$appointment);
++        } catch (Throwable $e) {
++            log_message('error','Could not attach the organizer contact card.');
++        }
+         $php_mailer->send();
+     }
+ 
+--- /dev/null
++++ b/application/libraries/Free_sms.php
+@@ -0,0 +1,193 @@
++<?php defined('BASEPATH') or exit('No direct script access allowed');
++
++require_once __DIR__.'/Client_card.php';
++require_once __DIR__.'/Caldav_journal.php';
++
++/** One Free Mobile subscription per organizer. There is deliberately no destination number. */
++final class Free_sms
++{
++    private const TABLE='rdv_sms_profiles';
++    private const LOG='rdv_sms_attempts';
++    private const GRACE=300;
++    public const RESULTS=[
++        'accepted'=>'Accepté par Free Mobile', 'invalid'=>'Paramètres incomplets',
++        'denied'=>'Accès refusé · vérifiez la clé et l’option Free',
++        'quota'=>'Limite Free atteinte', 'unavailable'=>'Service indisponible',
++        'unknown'=>'Envoi non confirmé', 'pending'=>'Transmission non confirmée',
++    ];
++
++    private static function key(int $id): string
++    {
++        if (Config::DB_PASSWORD==='') throw new RuntimeException();
++        return hash_hkdf('sha256',Config::DB_PASSWORD,SODIUM_CRYPTO_SECRETBOX_KEYBYTES,'rdv-free-sms-v1:'.$id);
++    }
++
++    private static function read(array $row): array
++    {
++        $raw=base64_decode($row['credentials'],true);
++        $n=SODIUM_CRYPTO_SECRETBOX_NONCEBYTES;
++        if (!$raw || strlen($raw)<=$n) throw new RuntimeException();
++        $plain=sodium_crypto_secretbox_open(substr($raw,$n),substr($raw,0,$n),self::key((int)$row['provider_id']));
++        if ($plain===false) throw new RuntimeException();
++        return json_decode($plain,true,4,JSON_THROW_ON_ERROR);
++    }
++
++    private static function profile(int $id): ?array
++    {
++        return get_instance()->db->get_where(self::TABLE,['provider_id'=>$id])->row_array() ?: null;
++    }
++
++    public static function status(int $id): array
++    {
++        $row=self::profile($id);
++        if (!$row) return [];
++        $public=array_intersect_key($row,array_flip(['enabled','first_delay','second_delay','contact','test_result','test_at']));
++        try { $public['suffix']=substr(self::read($row)[0],-2); }
++        catch(Throwable $e) { $public['broken']=true; }
++        $public['attempts']=get_instance()->db->select('appointment_id,minutes,attempted_at,result')
++            ->where('provider_id',$id)->order_by('attempted_at','DESC')->limit(5)->get(self::LOG)->result_array();
++        return $public;
++    }
++
++    public static function save(int $id,string $login,string $pass,int $first,?int $second,bool $contact,bool $enabled): void
++    {
++        $db=get_instance()->db;
++        $old=self::profile($id);
++        if ($first<1 || $first>10080 || ($second!==null && ($second<1 || $second>=$first))) throw new InvalidArgumentException();
++        $login=trim($login);
++        $pass=trim($pass);
++        $changed=$login!=='' || $pass!=='';
++        if (!$changed && $old) [$login,$pass]=self::read($old);
++        if (!preg_match('/^[0-9]{8}$/D',$login) || !preg_match('/^[!-~]{1,128}$/D',$pass)) throw new InvalidArgumentException();
++        $nonce=random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
++        $credentials=base64_encode($nonce.sodium_crypto_secretbox(json_encode([$login,$pass],JSON_THROW_ON_ERROR),$nonce,self::key($id)));
++        $data=['credentials'=>$credentials,'enabled'=>(int)$enabled,'first_delay'=>$first,'second_delay'=>$second,
++            'contact'=>(int)$contact,'revision'=>bin2hex(random_bytes(16)),
++            'activated_at'=>!empty($old['enabled']) && !$changed ? $old['activated_at'] : time()];
++        if ($changed) $data+=['test_result'=>null,'test_at'=>null];
++        $ok=$old ? $db->update(self::TABLE,$data,['provider_id'=>$id,'revision'=>$old['revision']]) :
++            $db->insert(self::TABLE,$data+['provider_id'=>$id]);
++        if (!$ok || $db->affected_rows()!==1) throw new RuntimeException();
++    }
++
++    public static function forget(int $id): void
++    {
++        get_instance()->db->delete(self::TABLE,['provider_id'=>$id]);
++    }
++
++    public static function result(int $code): string
++    {
++        return match($code){200=>'accepted',400=>'invalid',402=>'quota',403=>'denied',500=>'unavailable',default=>'unknown'};
++    }
++
++    private static function send(string $login,string $pass,string $message): int
++    {
++        $query=http_build_query(['user'=>$login,'pass'=>$pass,'msg'=>$message],'','&',PHP_QUERY_RFC3986);
++        $curl=curl_init('https://smsapi.free-mobile.fr/sendmsg?'.$query);
++        curl_setopt_array($curl,[CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,
++            CURLOPT_FOLLOWLOCATION=>false,CURLOPT_CONNECTTIMEOUT=>3,CURLOPT_TIMEOUT=>6,
++            CURLOPT_RETURNTRANSFER=>true,CURLOPT_VERBOSE=>false,CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS]);
++        return curl_exec($curl)===false ? 0 : (int)curl_getinfo($curl,CURLINFO_HTTP_CODE);
++    }
++
++    private static function deliver(array $row,string $message,?callable $transport): string
++    {
++        try {
++            [$login,$pass]=self::read($row);
++            return self::result($transport ? $transport($login,$pass,$message) : self::send($login,$pass,$message));
++        } catch(Throwable $e) { return 'unknown'; }
++    }
++
++    public static function probe(int $id,?callable $transport=null): string
++    {
++        $db=get_instance()->db;
++        $row=self::profile($id);
++        if (!$row) throw new InvalidArgumentException();
++        $where=['provider_id'=>$id,'revision'=>$row['revision']];
++        $db->group_start()->where('test_at',null)->or_where('test_at <=',time()-60)->group_end()
++            ->update(self::TABLE,['test_at'=>time(),'test_result'=>'pending'],$where);
++        if ($db->affected_rows()!==1) return 'wait';
++        $result=self::deliver($row,'Gestionnaire de RDV - Test des rappels SMS sur votre ligne Free Mobile.',$transport);
++        $db->update(self::TABLE,['test_result'=>$result],$where);
++        return $result;
++    }
++
++    public static function message(DateTimeImmutable $start,array $service,array $customer,bool $contact): string
++    {
++        $name=Client_card::clean(($customer['first_name']??'').' '.($customer['last_name']??''));
++        $parts=['RDV '.$start->format('d/m/Y H:i T'),mb_substr(Client_card::clean($service['name']??''),0,48),
++            mb_substr($name,0,60)];
++        if ($contact) {
++            $parts[]=mb_substr(Client_card::phone($customer),0,32);
++            $email=trim($customer['email']??'');
++            if (filter_var($email,FILTER_VALIDATE_EMAIL)) $parts[]=$email;
++        }
++        return implode("\n",array_filter($parts));
++    }
++
++    private static function eligible(array $a,array $p): bool
++    {
++        if (empty($a['hash']) || !empty($a['is_unavailability']) || empty($a['id_users_customer']) ||
++            empty($a['id_services']) || !empty($a['id_google_calendar']) ||
++            in_array(mb_strtolower(trim($a['status']??'')),['cancelled','canceled','annulé','annulée','declined','refusé','refusée'],true)) return false;
++        $db=get_instance()->db;
++        if ($db->where('appointment_id',$a['id'])->where_in('state',['pending','conflict'])->count_all_results('caldav_journal')) return false;
++        if (!empty($a['id_caldav_calendar'])) {
++            $row=Caldav_journal::row($p,(int)$a['id']);
++            if (!$row || $row['ownership']!=='owned' || $row['state']!=='clean' ||
++                $row['uid']!==$a['id_caldav_calendar'] || $row['local_hash']!==Caldav_journal::localHash($a)) return false;
++        }
++        return true;
++    }
++
++    /** Recompute triggers from current organizer-local appointments. Never queue private message bodies. */
++    public static function process(?int $clock=null,?callable $transport=null): void
++    {
++        $ci=get_instance();
++        $db=$ci->db;
++        $now=$clock??time();
++        $db->where('attempted_at <',$now-30*86400)->delete(self::LOG);
++        $budget=3;
++        foreach ($db->get_where(self::TABLE,['enabled'=>1])->result_array() as $row) {
++            try {
++                $id=(int)$row['provider_id'];
++                $p=$ci->providers_model->find($id);
++                if ((int)$p['id_roles']!==(int)$ci->providers_model->get_provider_role_id()) continue;
++                $zone=new DateTimeZone($p['timezone']);
++                foreach (array_filter([$row['first_delay'],$row['second_delay']]) as $minutes) {
++                    $target=$now+60*$minutes;
++                    $local=static fn($ts)=>(new DateTimeImmutable('@'.$ts))->setTimezone($zone)->format('Y-m-d H:i:s');
++                    // Widen the SQL prefilter around clock changes, then compare absolute timestamps.
++                    $candidates=$db->select('id')->where(['id_users_provider'=>$id,'is_unavailability'=>0])
++                        ->where('start_datetime >=',$local($target-7200-self::GRACE))
++                        ->where('start_datetime <=',$local($target+7200))->order_by('start_datetime')->get('appointments')->result_array();
++                    foreach ($candidates as $candidate) {
++                        $a=$db->get_where('appointments',['id'=>$candidate['id'],'id_users_provider'=>$id])->row_array();
++                        if (!$a) continue;
++                        $start=new DateTimeImmutable($a['start_datetime'],$zone);
++                        $ts=$start->getTimestamp();
++                        $due=$ts-60*$minutes;
++                        if ($ts<=$now || $due>$now || $due<$now-self::GRACE || $due<$row['activated_at'] ||
++                            !self::eligible($a,$p)) continue;
++                        $key=['provider_id'=>$id,'appointment_id'=>$a['id'],'starts_at'=>$ts,'minutes'=>(int)$minutes];
++                        if ($db->get_where(self::LOG,$key)->num_rows()) continue;
++                        $customer=$ci->customers_model->find((int)$a['id_users_customer']);
++                        if ((int)$customer['id_roles']!==(int)$ci->customers_model->get_customer_role_id()) continue;
++                        $service=$ci->services_model->find((int)$a['id_services']);
++                        $message=self::message($start,$service,$customer,(bool)$row['contact']);
++                        if ((self::profile($id)['revision']??null)!==$row['revision'] ||
++                            $db->get_where('appointments',['id'=>$a['id']])->row_array()!==$a) continue;
++                        // Persist a unique claim before network I/O. A timeout is not proof of failure.
++                        $table=$db->dbprefix(self::LOG);
++                        $db->query("INSERT IGNORE INTO `$table` (provider_id,appointment_id,starts_at,minutes,attempted_at,result)
++                            VALUES (?,?,?,?,?,'pending')",[$id,$a['id'],$ts,(int)$minutes,$now]);
++                        if ($db->affected_rows()!==1) continue;
++                        $result=self::deliver($row,$message,$transport);
++                        $db->update(self::LOG,['result'=>$result],$key);
++                        if (--$budget<=0) return;
++                    }
++                }
++            } catch(Throwable $e) { log_message('error','SMS reminder check failed for organizer '.(int)$row['provider_id']); }
++        }
 +    }
 +}
 --- a/application/libraries/Ics_busy_source.php
@@ -2468,6 +2834,37 @@
 +        throw new RuntimeException('Restore the pre-upgrade backup to retain the original busy intervals.');
 +    }
 +}
+--- /dev/null
++++ b/application/migrations/083_free_sms.php
+@@ -0,0 +1,28 @@
++<?php defined('BASEPATH') or exit('No direct script access allowed');
++
++class Migration_Free_sms extends EA_Migration
++{
++    public function up(): void
++    {
++        $profiles=$this->db->dbprefix('rdv_sms_profiles');
++        $attempts=$this->db->dbprefix('rdv_sms_attempts');
++        $this->db->query("CREATE TABLE IF NOT EXISTS `$profiles` (
++            provider_id BIGINT UNSIGNED PRIMARY KEY,
++            credentials TEXT NOT NULL, enabled TINYINT NOT NULL DEFAULT 0,
++            first_delay INT NOT NULL, second_delay INT DEFAULT NULL,
++            contact TINYINT NOT NULL DEFAULT 1, activated_at BIGINT NOT NULL,
++            revision CHAR(32) NOT NULL, test_at BIGINT DEFAULT NULL, test_result VARCHAR(20) DEFAULT NULL
++        ) ENGINE=InnoDB");
++        $this->db->query("CREATE TABLE IF NOT EXISTS `$attempts` (
++            provider_id BIGINT UNSIGNED NOT NULL, appointment_id BIGINT UNSIGNED NOT NULL,
++            starts_at BIGINT NOT NULL, minutes INT NOT NULL, attempted_at BIGINT NOT NULL,
++            result VARCHAR(20) NOT NULL,
++            PRIMARY KEY(provider_id,appointment_id,starts_at,minutes), KEY(attempted_at)
++        ) ENGINE=InnoDB");
++    }
++
++    public function down(): void
++    {
++        throw new RuntimeException('Restore a backup to preserve SMS settings.');
++    }
++}
 --- a/application/models/Appointments_model.php
 +++ b/application/models/Appointments_model.php
 @@ -750,7 +750,7 @@
@@ -2504,6 +2901,19 @@
 +        return false;
      }
  }
+--- a/application/models/Providers_model.php
++++ b/application/models/Providers_model.php
+@@ -488,6 +488,10 @@
+     public function delete(int $provider_id): void
+     {
+         $this->db->delete('users', ['id' => $provider_id, 'id_roles' => $this->get_provider_role_id()]);
++        if ($this->db->affected_rows()===1 && $this->db->table_exists('rdv_sms_profiles')) {
++            $this->db->delete('rdv_sms_profiles',['provider_id'=>$provider_id]);
++            $this->db->delete('rdv_sms_attempts',['provider_id'=>$provider_id]);
++        }
+     }
+ 
+     /**
 --- a/application/views/components/appointments_modal.php
 +++ b/application/views/components/appointments_modal.php
 @@ -164,6 +164,12 @@
@@ -3039,6 +3449,88 @@
 +<a href="<?= e(site_url('mail_center')) ?>" class="btn btn-outline-primary btn-sm">Notifications en attente · <?= (int)$h['mail']['waiting'] ?> · À vérifier · <?= (int)($h['mail']['uncertain']??0) ?></a>
 +</div></main></div></div>
 +<?php end_section('content'); ?>
+--- /dev/null
++++ b/application/views/pages/free_mobile.php
+@@ -0,0 +1,79 @@
++<?php extend('layouts/backend_layout'); ?>
++<?php section('content'); ?>
++<?php
++$id=vars('sms_id');
++$s=vars('sms_status');
++$security=get_instance()->security;
++$action=e(site_url('free_mobile/update'));
++$fields=static function($operation) use ($security,$id){ ?>
++<input type="hidden" name="<?= e($security->get_csrf_token_name()) ?>" value="<?= e($security->get_csrf_hash()) ?>">
++<input type="hidden" name="provider_id" value="<?= (int)$id ?>">
++<input type="hidden" name="action" value="<?= e($operation) ?>">
++<?php };
++$code=vars('sms_feedback');
++$messages=Free_sms::RESULTS+['saved'=>'Réglages enregistrés.','removed'=>'Accès Free retiré et rappels désactivés.',
++    'invalid_input'=>'Vérifiez les deux identifiants et les délais. Le second rappel doit être plus proche du rendez-vous.',
++    'wait'=>'Un seul test par minute est possible.','error'=>'Réglages indisponibles. Vérifiez la configuration.'];
++?>
++<div id="rdv-sms" class="container backend-page py-3"><div class="row g-3">
++<aside class="col-lg-3"><?php component('settings_nav'); ?></aside>
++<main class="col-lg-9">
++<div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-2">
++<h4>API SMS Free Mobile</h4>
++<a class="btn btn-sm btn-outline-secondary" href="<?= e(site_url('integrations')) ?>">Retour aux intégrations</a></div>
++<p>Permet d’envoyer gratuitement des notifications par SMS <strong>uniquement vers votre propre ligne</strong>.</p>
++<?php if (!$id): ?><p>Ajoutez un organisateur pour configurer ses rappels.</p><?php else: ?>
++<nav aria-label="Organisateur" class="d-flex flex-wrap gap-2 mb-3">
++<?php foreach(vars('sms_names') as $key=>$name): ?>
++<a class="btn btn-sm <?= $id==$key?'btn-primary':'btn-outline-primary' ?>" <?= $id==$key?'aria-current="page"':'' ?> href="<?= e(site_url('free_mobile').'?provider_id='.$key) ?>"><?= e($name) ?> · n° <?= (int)$key ?></a>
++<?php endforeach; ?></nav>
++<?php if ($code): ?><div role="status" class="alert <?= in_array($code,['saved','removed','accepted'],true)?'alert-success':'alert-warning' ?>"><?= e($messages[$code]??$messages['error']) ?></div><?php endif; ?>
++<?php if (!vars('sms_running')): ?><p class="alert alert-warning">Les rappels automatiques sont en pause. Vérifiez la tâche Notifications dans <a href="<?= e(site_url('mail_center').'#rdv-jobs') ?>">Messagerie et notifications</a>.</p><?php endif; ?>
++<form id="sms-settings" action="<?= $action ?>" method="post" class="card p-3" autocomplete="off">
++<?php $fields('save'); ?>
++<h5 class="fs-6 fw-semibold">Ligne de l’organisateur</h5>
++<p class="small">Dans l’espace abonné Free Mobile, activez « Notifications par SMS » dans Mes options. Utilisez la clé de ce service, jamais votre mot de passe abonné.</p>
++<?php if ($s && empty($s['broken'])): ?><p class="small">Identifiant enregistré ••••••<?= e($s['suffix']) ?>. Laissez les deux champs vides pour conserver vos accès.</p>
++<?php elseif ($s): ?><p class="text-danger">Clé illisible. Saisissez de nouveau les deux valeurs.</p><?php endif; ?>
++<div class="row g-2">
++<label class="col-md-6">Identifiant Free Mobile
++<input class="form-control" name="free_user" inputmode="numeric" pattern="[0-9]{8}" placeholder="8 chiffres" maxlength="8" <?= $s?'':'required' ?>></label>
++<label class="col-md-6">Clé de notification SMS
++<input class="form-control" type="password" name="free_key" autocomplete="new-password" maxlength="128" <?= $s?'':'required' ?>></label></div>
++<hr>
++<h5 class="fs-6 fw-semibold">Quand souhaitez-vous être prévenu ?</h5>
++<p class="small">Indiquez les délais en minutes avant le début du rendez-vous, de 1 à 10 080 (7 jours). Laissez le second champ vide pour un seul rappel.</p>
++<div class="row g-2">
++<label class="col-md-6">Premier rappel
++<input class="form-control" list="sms-delays" name="first_delay" type="number" min="1" max="10080" required value="<?= (int)($s['first_delay']??60) ?>"></label>
++<label class="col-md-6">Second rappel, facultatif
++<input class="form-control" list="sms-delays" name="second_delay" type="number" min="1" max="10079" placeholder="Par exemple 15" value="<?= e((string)($s['second_delay']??'')) ?>"></label>
++</div>
++<datalist id="sms-delays"><?php foreach ([5,10,15,30,60,120,1440,2880] as $n): ?><option value="<?= $n ?>"><?= $n<60?$n.' min':($n/60).' h' ?></option><?php endforeach; ?></datalist>
++<small class="mt-1">Exemple pour 14 h avec 60 et 15 minutes · SMS à 13 h et à 13 h 45.</small>
++<label class="mt-3"><input type="checkbox" class="form-check-input" name="contact" value="1" <?= !$s||$s['contact']?'checked':'' ?>> Inclure le téléphone et l’adresse e-mail du client si disponibles</label>
++<small class="mt-1">Le nom du client, le service, la date et l’heure de l’organisateur seront transmis à Free et pourront apparaître sur l’écran verrouillé. Aucun commentaire privé ne sera envoyé.</small>
++<label class="form-check form-switch mt-3"><input type="checkbox" class="form-check-input" name="enabled" value="1" <?= !empty($s['enabled'])?'checked':'' ?>> Activer les rappels automatiques pour cet organisateur</label>
++<div class="text-center mt-2"><button class="btn btn-primary" type="submit">Enregistrer</button></div>
++</form>
++<?php if ($s): ?>
++<section class="card mt-3 p-3"><h5 class="fs-6 fw-semibold"><?= $s['enabled']?'Rappels activés':'Rappels désactivés' ?></h5>
++<form method="post" action="<?= $action ?>"><?php $fields('test'); ?>
++<button class="btn btn-outline-primary btn-sm" type="submit">Envoyer un SMS de test</button>
++<small>Sur la ligne enregistrée, sans donnée client.</small></form>
++<?php if ($s['test_at']): ?><p class="small mt-2">Dernier test · <?= gmdate('d/m/Y H:i',$s['test_at']) ?> UTC · <?= e(Free_sms::RESULTS[$s['test_result']]??'—') ?></p><?php endif; ?>
++<h6 class="mt-3">Derniers rappels</h6>
++<?php if (!$s['attempts']): ?><small>Aucun rappel traité.</small><?php endif; ?>
++<?php foreach($s['attempts'] as $r): ?>
++<p class="small mb-1">RDV n° <?= (int)$r['appointment_id'] ?> · <?= (int)$r['minutes'] ?> min avant · <?= gmdate('d/m H:i',$r['attempted_at']) ?> UTC · <?= e(Free_sms::RESULTS[$r['result']]??'—') ?></p>
++<?php endforeach; ?>
++<small class="mt-2">L’acceptation par Free ne garantit pas la réception. Les tentatives sont conservées 30 jours sans le contenu du SMS.</small>
++<details class="mt-3"><summary>Retirer la ligne</summary>
++<form method="post" action="<?= $action ?>" class="mt-2"><?php $fields('forget'); ?>
++<label><input type="checkbox" name="confirm" required value="1"> Désactiver les rappels et effacer la clé</label>
++<button class="btn btn-sm btn-outline-danger" type="submit">Retirer</button></form></details>
++</section>
++<?php else: ?><p class="small mt-2">Enregistrez d’abord la ligne pour envoyer un SMS de test avant d’activer les rappels.</p><?php endif; ?>
++<?php endif; ?>
++</main></div></div>
++<?php end_section('content'); ?>
 --- a/application/views/pages/general_settings.php
 +++ b/application/views/pages/general_settings.php
 @@ -163,7 +163,7 @@
@@ -3052,12 +3544,14 @@
                                      <div class="form-text text-muted">
 --- a/application/views/pages/integrations.php
 +++ b/application/views/pages/integrations.php
-@@ -4,10 +4,10 @@
+@@ -4,10 +4,12 @@
  $t=static fn($fr,$en)=>config('language')==='french'?$fr:$en;
  $active=vars('connected');
  $cards=[
 -    'baikal'=>['Baïkal / CalDAV',$t('Synchronisez les rendez-vous dans les deux sens. Les indisponibilités internes restent locales.','Sync appointments both ways. Internal blocks stay local.'),'caldav_settings','calendar-check'],
 -    'outlook'=>['Microsoft Outlook / ICS',$t('Bloquez les créneaux occupés en lecture seule, sans révéler le détail des événements.','Block busy times in read-only mode without revealing event details.'),'outlook_settings','calendar'],
++    'free-sms'=>['API SMS Free Mobile',$t('Permet d’envoyer gratuitement des notifications par SMS uniquement vers votre propre ligne.','Send free SMS reminders to your own Free Mobile line only.'),'free_mobile','mobile-alt'],
++    'client-sms'=>[$t('Rappels SMS aux clients','Customer SMS reminders'),$t('Module prévu pour un futur service d’envoi aux clients. Aucun SMS client n’est envoyé.','Reserved for a future customer messaging service. No customer SMS is sent.'),null,'comment-dots'],
 +    'baikal'=>['Baïkal · CalDAV',$t('Un principal bidirectionnel et un secondaire en lecture seule par organisateur.','One two-way primary calendar and one read-only secondary calendar per organizer.'),'caldav_settings','calendar-check'],
 +    'outlook'=>['Outlook · ICS',$t('Deux abonnements en lecture seule par organisateur. Seules les plages occupées sont utilisées.','Block busy times in read-only mode without revealing event details.'),'outlook_settings','calendar'],
      'mirotalk'=>['MiroTalk',$t('Créez un lien de visioconférence unique par rendez-vous et définissez le format de chaque service.','Create unique video links and set a meeting format for each service.'),'mirotalk_settings','video'],
@@ -3066,9 +3560,24 @@
      'jitsi'=>['Jitsi',lang('jitsi_info'),'jitsi_settings','video'],
      'webhooks'=>[lang('webhooks'),lang('webhooks_info'),'webhooks','link'],
      'google_analytics'=>[lang('google_analytics'),lang('google_analytics_info'),'google_analytics_settings','chart-line'],
-@@ -35,6 +35,9 @@
+@@ -22,7 +24,7 @@
+ <main id="integrations" class="col-md-9 text-center">
+ <h4 class="border-bottom py-3 mb-3"><?= lang('integrations') ?></h4>
+ <?php foreach ([true,false] as $main):
+-    $group=array_filter($cards,static fn($key)=>(!empty($active[$key]))===$main,ARRAY_FILTER_USE_KEY);
++    $group=array_filter($cards,static fn($key)=>$key==='free-sms' ? $main : (!empty($active[$key]))===$main,ARRAY_FILTER_USE_KEY);
+     if (!$group) continue;
+     if (!$main): ?>
+ <details id="other-integrations" class="mt-3" <?= !array_filter($active)?'open':'' ?>><summary class="py-2 fw-semibold"><?= $t('Autres intégrations','Other integrations') ?> · <?= count($group) ?></summary>
+@@ -31,10 +33,13 @@
+ <?php foreach ($group as $key=>[$name,$info,$url,$icon]): ?>
+ <section id="<?= $key ?>-integration" class="card">
+ <h5><i class="fas fa-<?= $icon ?> text-primary me-2" aria-hidden="true"></i><?= e($name) ?></h5>
+-<small class="fw-semibold <?= $active[$key]?'text-success':'text-muted' ?>"><?= $active[$key]?$t('Configuré','Configured'):$t('Non configuré','Not configured') ?></small>
++<small class="fw-semibold <?= $active[$key]?'text-success':'text-muted' ?>"><?= !$url?$t('À venir','Coming soon'):($active[$key]?$t('Configuré','Configured'):$t('Non configuré','Not configured')) ?></small>
  <p class="small my-2"><?= e(strip_tags($info)) ?></p>
- <?php if (can('edit',PRIV_SYSTEM_SETTINGS) && (!in_array($key,['baikal','outlook'],true)||can('edit',PRIV_USERS))): ?>
+-<?php if (can('edit',PRIV_SYSTEM_SETTINGS) && (!in_array($key,['baikal','outlook'],true)||can('edit',PRIV_USERS))): ?>
++<?php if ($url && ($key!=='free-sms' || (session('role_slug')===DB_SLUG_ADMIN && can('edit',PRIV_USERS))) && can('edit',PRIV_SYSTEM_SETTINGS) && (!in_array($key,['baikal','outlook'],true)||can('edit',PRIV_USERS))): ?>
  <a href="<?= e(site_url($url)) ?>" class="btn btn-sm btn-outline-primary mt-auto"><?= lang('configure') ?><span class="visually-hidden"> <?= e($name) ?></span></a>
 +<?php if ($key==='baikal'): ?>
 +<a class="small mt-2" href="<?= e(site_url('baikal_readonly')) ?>"><?= $t('Calendrier secondaire','Secondary calendar') ?></a>

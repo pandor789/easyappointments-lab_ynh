@@ -4,6 +4,86 @@ try {
 assert(is_cli());
 $provider=$this->providers_model->get()[0];
 $id=(int)$provider['id'];
+if (getenv('EA_SMS_FIXTURE')==='1') {
+    if (!is_cli() || getenv('GITHUB_ACTIONS')!=='true' || Config::DB_HOST!=='127.0.0.1' || Config::DB_PASSWORD!=='fake-password-ci-only') throw new RuntimeException('Invalid fixture');
+    require_once APPPATH.'libraries/Free_sms.php';
+    $this->db->trans_begin();
+    $a=$this->db->get_where('appointments',['notes'=>'CI concurrent'])->row_array();
+    assert($a && $a['id_users_provider']==$id);
+    $c=['first_name'=>'Léa','last_name'=>"Noël, Test;\r\nNOTE:fiction",'phone_number'=>'+33 6 00 00 00 00',
+        'email'=>'card@example.invalid','id'=>(int)$a['id_users_customer']];
+    $a['owavi_organisation']='École, A & B';
+    $p=array_replace($provider,['email'=>'organizer@example.invalid']);
+    $mail=new PHPMailer\PHPMailer\PHPMailer(true);
+    foreach (['customer','admin','secretary'] as $role) Client_card::attach($mail,$role,$p['email'],$p,$c,$a);
+    Client_card::attach($mail,'provider','other@example.invalid',$p,$c,$a);
+    assert(!$mail->getAttachments());
+    Client_card::attach($mail,'provider',$p['email'],$p,$c,$a);
+    $attachments=$mail->getAttachments();
+    assert(count($attachments)===1 && $attachments[0][1]==='Client.vcf' && $attachments[0][4]==='text/vcard');
+    $card=Sabre\VObject\Reader::read($attachments[0][0]);
+    assert((string)$card->CATEGORIES==='Client' && str_contains((string)$card->FN,'Léa Noël'));
+    assert((string)$card->EMAIL===$c['email'] && (string)$card->TEL===$c['phone_number'] && !isset($card->NOTE));
+    assert($card->ORG->getParts()[0]===$a['owavi_organisation']);
+    assert(!str_contains($attachments[0][0],$a['hash']) && !str_contains($attachments[0][0],'CI concurrent'));
+    $c['last_name']='Autre';
+    assert((string)$card->UID===(string)Sabre\VObject\Reader::read(Client_card::build($c,$a))->UID);
+    assert(Client_card::phone(['phone_number'=>'+1 (000) 000-0000'])==='');
+    fwrite(STDERR,"VCARD_ORGANIZER_ONLY_ROUNDTRIP_OK\n");
+    $this->db->update('users',['phone_number'=>$c['phone_number'],'email'=>$c['email']],['id'=>$c['id']]);
+    $sent=[];
+    $mock=function($user,$secret,$message) use (&$sent) {
+        $sent[]=[$user,$secret,$message];
+        return 200;
+    };
+    $time=new DateTimeImmutable($a['start_datetime'],new DateTimeZone($p['timezone']));
+    $due=$time->getTimestamp()-3600;
+    $run=static fn($ts)=>Free_sms::process($ts,$mock);
+    $run($due);
+    assert(!$sent);
+    Free_sms::save($id,'12345678','fake+token&123',60,15,true,false);
+    $run($due);
+    assert(!$sent);
+    assert(!str_contains(json_encode($this->db->get('rdv_sms_profiles')->result_array()),'fake+token'));
+    assert(Free_sms::probe($id,$mock)==='accepted' && Free_sms::probe($id,$mock)==='wait');
+    assert(count($sent)===1 && !str_contains($sent[0][2],$c['email']));
+    $sent=[];
+    try { Free_sms::save($id,'','',15,60,true,true); assert(false); } catch(InvalidArgumentException $e) {}
+    Free_sms::save($id,'','',60,15,true,true);
+    $run($due-1);
+    assert(!$sent);
+    $run($due);
+    $run($due+20);
+    assert(count($sent)===1 && $sent[0][0]==='12345678' && $sent[0][1]==='fake+token&123');
+    assert(str_contains($sent[0][2],$c['email']) && str_contains($sent[0][2],$c['phone_number']) && !str_contains($sent[0][2],'CI concurrent'));
+    $where=['id'=>$a['id']];
+    $this->db->update('appointments',['status'=>'Annulé'],$where);
+    $run($due+2700);
+    $this->db->update('appointments',['status'=>'Booked','is_unavailability'=>1],$where);
+    $run($due+2700);
+    assert(count($sent)===1);
+    $this->db->update('appointments',['is_unavailability'=>0,'start_datetime'=>$time->modify('+2 hours')->format('Y-m-d H:i:s')],$where);
+    $run($due+2700);
+    assert(count($sent)===1);
+    Free_sms::save($id,'','',60,15,false,true);
+    $run($due+7200);
+    $run($due+7200+2700);
+    assert(count($sent)===3 && !str_contains($sent[1][2],$c['email']) && !str_contains($sent[2][2],$c['phone_number']));
+    $this->db->update('appointments',['start_datetime'=>$time->modify('+4 hours')->format('Y-m-d H:i:s')],$where);
+    Free_sms::process($due+14400,static fn()=>0);
+    $run($due+14410);
+    $run($due+14400+2700+301);
+    assert(count($sent)===3 && Free_sms::status($id)['attempts'][0]['result']==='unknown');
+    assert(Free_sms::result(403)==='denied' && Free_sms::result(402)==='quota');
+    $this->db->delete('appointments',$where);
+    $run($due+14400+2700);
+    assert(count($sent)===3);
+    Free_sms::forget($id);
+    assert(!Free_sms::status($id));
+    $this->db->trans_rollback();
+    fwrite(STDERR,"SMS_FREE_TEST_DELAYS_MOVE_CANCEL_PRIVACY_DEDUP_OK\n");
+    return;
+}
 if ($scenario=getenv('EA_VISUAL_STALE')) {
     if (!is_cli() || getenv('GITHUB_ACTIONS')!=='true' || Config::DB_HOST!=='127.0.0.1' || Config::DB_PASSWORD!=='fake-password-ci-only') throw new RuntimeException('Invalid fixture');
     if ($scenario==='age') {
