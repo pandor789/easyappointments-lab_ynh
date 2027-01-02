@@ -114,6 +114,52 @@ $live['settings']['caldav_url'].='different/';
 assert(Busy_origin::source($live,$series,null)==='external_unknown');
 assert($this->db->delete('appointments',['id'=>$series['id']]));
 fwrite(STDERR,"RECURRING_SOURCE_ONLY_AFTER_IMPORT_OK\n");
+// Run against the actual provider settings and unavailability model, with the DAV boundary replaced.
+$backupDav=$this->caldav_sync;
+$this->caldav_sync=new class extends Caldav_sync {
+    public array $events=[];
+    public bool $fail=false;
+    public function __construct() {}
+    public function get_sync_events(array $provider,string $start_date_time,string $end_date_time):array {
+        if ($this->fail) throw new RuntimeException('fixture outage');
+        return $this->events;
+    }
+};
+$identity=['id_users'=>$id];
+$previous=$this->db->select('caldav_sync,caldav_url,caldav_username')->get_where('user_settings',$identity)->row_array();
+assert($this->db->update('user_settings',['caldav_sync'=>1,'caldav_url'=>'https://example.invalid/cal/','caldav_username'=>'fixture'],$identity));
+$primary=$this->providers_model->find($id);
+$stamp=Busy_origin::stamp($primary,$raw());
+$this->caldav_sync->fail=true;
+try {
+    Busy_origin::change($id,$row['id'],$stamp,true);
+    throw new LogicException('Expected an unavailable calendar.');
+} catch(RuntimeException $e) {assert($e->getMessage()==='fixture outage');}
+assert($raw()['rdv_busy_mark']===null);
+$this->caldav_sync->fail=false;
+$this->caldav_sync->events=[['id'=>'other','status'=>'CONFIRMED','start_datetime'=>$row['start_datetime'],'end_datetime'=>$row['end_datetime']]];
+assert(Busy_origin::change($id,$row['id'],$stamp,true)==='occupied');
+assert($raw()['rdv_busy_mark']===null);
+$this->caldav_sync->events=[];
+assert(Busy_origin::change($id,$row['id'],$stamp,true)==='released');
+assert(Busy_origin::released($primary,$raw()));
+assert(Busy_origin::change($id,$row['id'],Busy_origin::stamp($primary,$raw()),false)==='restored');
+$this->caldav_sync->events=[['id'=>$row['id_caldav_calendar'],'status'=>'CONFIRMED','start_datetime'=>$row['start_datetime'],'end_datetime'=>$row['end_datetime']]];
+assert(Busy_origin::change($id,$row['id'],$stamp,true)==='identified');
+assert(Busy_origin::source($primary,$raw(),null)==='baikal');
+assert(!Busy_origin::released($primary,$raw()));
+assert($this->db->update('appointments',['rdv_busy_mark'=>null],['id'=>$row['id']]));
+$testSeries=['start_datetime'=>$day->format('Y-m-d 13:00:00'),'end_datetime'=>$day->format('Y-m-d 13:30:00'),
+    'location'=>'','notes'=>'','id_users_provider'=>$id,'id_caldav_calendar'=>'demo-repeat-RECURRENCE-20270101T130000Z'];
+$repeatId=Caldav_journal::withoutCapture(fn()=>$this->unavailabilities_model->save($testSeries));
+$repeat=$this->unavailabilities_model->find($repeatId);
+Caldav_journal::ackImport($primary,$repeat,['id'=>$testSeries['id_caldav_calendar']]+$testSeries);
+$repeat=$this->unavailabilities_model->find($repeatId);
+assert(Busy_origin::source($primary,$repeat,null)==='baikal');
+assert($this->db->delete('appointments',['id'=>$repeatId]));
+assert($this->db->update('user_settings',$previous,$identity));
+$this->caldav_sync=$backupDav;
+fwrite(STDERR,"PRIMARY_READ_OCCUPIED_OUTAGE_AND_MATCH_OK\n");
 file_put_contents(FCPATH.'test-slot.json', json_encode($slot));
 fwrite(STDERR,"MASKED_UNVERIFIED_BLOCK_OK\n");
 fwrite(STDERR,"THREE_READ_ONLY_SOURCES_OK\n");

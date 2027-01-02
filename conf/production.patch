@@ -599,13 +599,20 @@
              return;
          }
          $revision = get_instance()->caldav_sync->get_event_revision($provider, $reported['id']);
-@@ -641,6 +645,10 @@
+@@ -641,6 +645,17 @@
          foreach (self::entries($provider) as $row) {
              if ($row['state'] === 'pending' || ($row['state'] === 'conflict' &&
                  !self::scoped($row))) {
 +                if ($row['state']==='conflict' && $row['action']==='review') {
 +                    $busy=self::local((int)$row['appointment_id']);
 +                    if ($busy && Busy_origin::released($provider,$busy)) continue;
++                    // A matching, observed calendar occurrence still blocks its own interval.
++                    // It need not close all other dates for this provider.
++                    if ($busy && !empty($busy['is_unavailability']) &&
++                        (int)$busy['id_users_provider']===(int)$provider['id'] &&
++                        str_starts_with($busy['rdv_busy_mark']??'','b:') &&
++                        in_array($row['reason'],['calendar_source_changed','detached_mapping_unverified','unverified_legacy_mapping'],true) &&
++                        Busy_origin::source($provider,$busy,$row)==='baikal') continue;
 +                }
                  return true; // Transport failure/unknown interval: fail closed.
              }
