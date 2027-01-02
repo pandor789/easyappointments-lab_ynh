@@ -13,6 +13,9 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
   await page.goto(base+'calendar');await page.fill('#username','administrator');await page.fill('#password','administrator');
   await Promise.all([page.waitForURL(/calendar/),page.click('#login')]);
   for(const w of [1440,820,390]){
+   // Respect the application limit of 100 controller requests per 120 s.
+   // Preserve the actual middleware and test the mobile flow in the next window.
+   if(w===390) await new Promise(resolve=>setTimeout(resolve,121000));
    await page.setViewportSize({width:w,height:900});
    await page.goto(base+'calendar');
    await page.waitForSelector('.fc-dayGridMonth-view');
