@@ -122,12 +122,16 @@
  
 --- a/application/controllers/Booking.php
 +++ b/application/controllers/Booking.php
-@@ -611,7 +611,7 @@
+@@ -610,8 +610,10 @@
+                 $this->consents_model->save($consent);
              }
  
-             // Save customer language (the language which is used to render the booking page).
+-            // Save customer language (the language which is used to render the booking page).
 -            $customer['language'] = session('language') ?? config('language');
-+            $customer['language'] = 'french';
++            // Apply the default to new records and preserve an existing customer's language.
++            $customer['language'] = !empty($customer['id'])
++                ? ($this->customers_model->find($customer['id'])['language'] ?: 'french')
++                : 'french';
  
              $this->customers_model->only($customer, $this->allowed_customer_fields);
  
@@ -175,7 +179,7 @@
 +            $id = $appointment_id ? (int)$appointment_id : null;
 +            $serviceId = (int)request('service_id');
 +            $local = $this->appointments_model->has_provider_conflict($provider_id,$start,$end,$id);
-+            $result = ['success'=>true,'conflict'=>$local,'message'=>lang('provider_has_conflicting_appointment')];
++            $result = ['success'=>true,'conflict'=>$local,'message'=>$local?lang('provider_has_conflicting_appointment'):''];
 +            if (!$serviceId) {
 +                json_response($result);
 +                return;
@@ -515,6 +519,74 @@
          if (isset($row['provider']) && is_array($row['provider'])) {
              $safe['provider'] = array_intersect_key($row['provider'], array_flip(['id', 'first_name', 'last_name', 'timezone']));
          }
+--- a/application/libraries/Calendar_supervision.php
++++ b/application/libraries/Calendar_supervision.php
+@@ -68,6 +68,21 @@
+                 }
+             } catch (Throwable $e) { /* unavailable is never treated as empty */ }
+         }
++        $extras=['outlook2'=>Outlook_secondary::class, 'dav2'=>Dav_secondary::class];
++        $states=$checks=$busy=[];
++        foreach ($extras as $key=>$store) {
++            $checks[$key]=$store::status($provider);
++            $states[$key]='disabled';
++            if (!$checks[$key]['enabled']) continue;
++            $states[$key]='unavailable';
++            try {
++                $part=$store::auditIntervals($provider,$start,$end);
++                if ($part===null || count($part)>self::LIMIT) continue;
++                $states[$key]='cached';
++                foreach ($part as $range) $busy[]=['kind'=>$key,'id'=>null,'uid'=>null,
++                    'start'=>$range['start_datetime'],'end'=>$range['end_datetime']];
++            } catch (Throwable $e) { /* Map a failed source to unavailable. */ }
++        }
+         $remote = [];
+         $remoteState = $enabled ? 'unavailable' : 'disabled';
+         if ($enabled) {
+@@ -84,6 +99,9 @@
+ 
+         // If a concurrent sync or source switch occurred, do not present stale evidence.
+         $fresh = get_instance()->providers_model->find((int) $provider['id']);
++        foreach ($extras as $key=>$store) {
++            if ($store::status($fresh)!==$checks[$key]) throw new RuntimeException('Calendar changed, retry.');
++        }
+         if ($fresh['timezone'] !== $provider['timezone'] || $fresh['settings'] !== $settings ||
+             self::localSnapshot($fresh, $from, $to) !== [$local, $journal] ||
+             Outlook_calendar_store::status($fresh) !== $outlook) {
+@@ -97,13 +115,13 @@
+             if ($row['state'] === 'held') ++$held[$current ? 'current' : 'historical'];
+             if ($current) $mappings[(int) $row['appointment_id']] = $row;
+         }
+-        $records = [];
++        $records = $busy;
+         $counts = ['appointments' => 0, 'internal' => 0, 'projection' => 0, 'unverified' => 0,
+             'baikal_busy' => 0, 'baikal_free_or_cancelled' => 0, 'outlook_intervals' => count($outlookIntervals)];
+         foreach ($local as $row) {
+             $mapping = $mappings[(int) $row['id']] ?? null;
+             $kind = empty($row['is_unavailability']) ? 'appointments' :
+-                (Caldav_journal::isInternalBlock($provider, $row, $mapping) ? 'internal' :
++                (empty($row['id_google_calendar']) && Caldav_journal::isInternalBlock($provider, $row, $mapping) ? 'internal' :
+                     (($mapping['ownership'] ?? '') === 'projection' ? 'projection' : 'unverified'));
+             ++$counts[$kind];
+             $verifiedLink = $mapping && $mapping['state'] === 'clean' &&
+@@ -131,7 +149,7 @@
+             $records[] = ['kind' => 'outlook', 'id' => null, 'uid' => null,
+                 'start' => $interval['start_datetime'], 'end' => $interval['end_datetime']];
+         }
+-        return ['provider_id' => (int) $provider['id'], 'from' => $from, 'to' => $to, 'timezone' => $provider['timezone'],
++        return ['extra_sources'=>$states,'provider_id' => (int) $provider['id'], 'from' => $from, 'to' => $to, 'timezone' => $provider['timezone'],
+             'baikal' => $remoteState, 'outlook' => $outlookState, 'counts' => $counts, 'held' => $held,
+             'notifications' => self::notificationStatus($provider)] + self::compare($records);
+     }
+@@ -183,7 +201,7 @@
+                     !empty($a['uid']) && $a['uid'] === $r['uid'] && ($uidCounts[$a['uid']] ?? 0) === 1;
+                 if ($mirror) {
+                     $add('expected_mirror', $a, $r);
+-                } elseif ($a['kind'] === 'outlook' || $r['kind'] === 'outlook') {
++                } elseif (in_array($a['kind'],['outlook','outlook2','dav2'],true) || in_array($r['kind'],['outlook','outlook2','dav2'],true)) {
+                     if ($a['kind'] !== $r['kind']) $add('outlook_overlap', $a, $r);
+                 } elseif ($exact) {
+                     $add('same_slot', $a, $r);
 --- a/application/libraries/Outlook_calendar_store.php
 +++ b/application/libraries/Outlook_calendar_store.php
 @@ -4,13 +4,16 @@
@@ -1452,7 +1524,20 @@
          const refreshMeeting = () => {
              const mode = vars('miro_modes')?.[$selectService.val()];
              const visible = ['choice','video'].includes(mode) && !$appointmentMeetingLink.val();
-@@ -404,25 +447,12 @@
+@@ -397,32 +440,31 @@
+ 
+             // Prompt for a conflicting event first, so that the user does not answer the notification question for an
+             // appointment that will not be created after all.
++            const signature = () => JSON.stringify($appointmentsModal.find('input,select,textarea')
++                .map((_,el)=>[JSON.stringify([el.value,el.checked])]).get());
++            const beforeCheck = signature();
++            const check = ++version;
++            const unchanged = () => check === version && signature() === beforeCheck;
+             const conflictCallback = (response) => {
++                if (!unchanged()) return;
+                 if (!response.conflict) {
+                     promptNotifyUsersAndSave(false);
+ 
                      return;
                  }
  
@@ -1478,13 +1563,19 @@
 +                offerTimes(response);
 +                if (response.override) {
 +                    $('<button type="button" class="btn btn-sm btn-outline-secondary">').text('Conserver malgré le conflit…')
-+                        .on('click',()=>{if(window.confirm('Conserver cet horaire malgré le conflit ?'))promptNotifyUsersAndSave(true);})
++                        .on('click',()=>{
++                            if (!unchanged()) {
++                                reset();
++                                $('#rdv-slots').text('Les informations ont changé. Enregistrez à nouveau pour vérifier le créneau.');
++                                return;
++                            }
++                            if(window.confirm('Conserver cet horaire malgré le conflit ?'))promptNotifyUsersAndSave(true);})
 +                        .appendTo('#rdv-slots');
 +                }
              };
  
              App.Http.Calendar.checkProviderConflict(appointment, conflictCallback, errorCallback);
-@@ -696,7 +726,7 @@
+@@ -696,7 +738,7 @@
              $address.val('');
              $city.val('');
              $zipCode.val('');
@@ -1493,7 +1584,7 @@
              $timezone.val(vars('default_timezone'));
              $customerNotes.val('');
              $customField1.val('');
-@@ -722,7 +752,7 @@
+@@ -722,7 +764,7 @@
          const defaultStatusValue = $appointmentStatus.find('option:first').val();
          $appointmentStatus.val(defaultStatusValue);
  
@@ -1565,21 +1656,32 @@
      const $form = $('#baikal-connection-form');
      const $url = $('#baikal-url');
      const $username = $('#baikal-username');
-@@ -86,10 +91,10 @@
-             outlook_overlap: t('Recouvrements avec les plages Outlook', 'Overlap with Outlook busy intervals'),
+@@ -83,13 +88,13 @@
+             same_slot: t('Créneaux identiques à examiner', 'Identical slots to review'),
+             uid_collision: t('Identifiants distants répétés', 'Repeated remote identifiers'),
+             booking_overlap: t('Chevauchements avec un rendez-vous', 'Overlaps with appointment'),
+-            outlook_overlap: t('Recouvrements avec les plages Outlook', 'Overlap with Outlook busy intervals'),
++            outlook_overlap: t('Recouvrements avec les calendriers en lecture seule', 'Overlap with Outlook busy intervals'),
          };
          const kinds = {appointments: t('Rendez-vous client', 'Customer appointment'), internal: t('Blocage interne', 'Internal block'),
 -            projection: t('Projection Baïkal', 'Baikal projection'), unverified: t('Lien non vérifié', 'Unverified link'),
 -            baikal: 'Baïkal', outlook: 'Outlook'};
 +            projection: t('Projection Caldav_Baïkal', 'Baikal projection'), unverified: t('Lien non vérifié', 'Unverified link'),
-+            baikal: 'Caldav_Baïkal', outlook: 'Outlook'};
++            baikal: 'Caldav_Baïkal', outlook: 'Outlook 1', outlook2:'Outlook 2', dav2:'Caldav_Baïkal 2'};
          $('#supervision-results').prop('hidden', false);
 -        $('#supervision-scope').text(d.from + ' — ' + d.to + ' (' + d.timezone + ') · Baïkal : ' + states[d.baikal] + ' · Outlook : ' + states[d.outlook]);
-+        $('#supervision-scope').text(d.from + ' — ' + d.to + ' (' + d.timezone + ') · Caldav_Baïkal : ' + states[d.baikal] + ' · Outlook : ' + states[d.outlook]);
++        $('#supervision-scope').text(d.from + ' — ' + d.to + ' (' + d.timezone + ') · Caldav_Baïkal : ' + states[d.baikal] + ' · Outlook : ' + states[d.outlook] + Object.entries(d.extra_sources || {}).filter(([,v])=>v!=='disabled').map(([k,v])=>' · '+kinds[k]+' : '+states[v]).join(''));
          // Use native DOM construction for the result table. Every value is
          // assigned as text; no HTML parsing or external content is accepted.
          const summary = document.getElementById('supervision-summary');
-@@ -109,7 +114,7 @@
+@@ -103,13 +108,13 @@
+             parent.appendChild(node);
+             return node;
+         };
+-        if (d.baikal === 'unavailable' || d.outlook === 'unavailable' || !d.comparisons_complete) {
++        if (d.baikal === 'unavailable' || d.outlook === 'unavailable' || Object.values(d.extra_sources || {}).includes('unavailable') || !d.comparisons_complete) {
+             appendText(summary, 'p', t('Audit partiel : aucune conclusion d’absence de doublon ne peut être tirée.', 'Partial audit: cannot conclude absence of duplicates.'), 'text-warning fw-semibold');
+         }
          appendText(summary, 'p', d.counts.appointments + ' ' + t('rendez-vous clients', 'customer appointments') + ' · ' +
              d.counts.internal + ' ' + t('blocages internes', 'internal blocks') + ' · ' + d.counts.projection + ' ' +
              t('projections locales', 'local projections') + ' · ' + d.counts.unverified + ' ' + t('liens non vérifiés', 'unverified links') +
@@ -1617,6 +1719,15 @@
   *
   * @package     EasyAppointments
   * @author      A.Tselegidis <alextselegidis@gmail.com>
+@@ -83,7 +83,7 @@
+         try {
+             return new Intl.DateTimeFormat(fr ? 'fr-FR' : undefined, {
+                 timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+-                hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
++                hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle:'h23', timeZoneName: 'short',
+             }).format(date);
+         } catch (e) { return Number.isNaN(date.getTime()) ? '' : date.toISOString(); }
+     }
 @@ -108,19 +108,23 @@
                      layerLabel('configuré, aucun succès enregistré', 'configured, no success recorded'))
                  : layerLabel('non connecté', 'not connected');

@@ -249,7 +249,8 @@ jobs:
           cp "$root/tests/production32.php" check32.php
           php -l application/controllers/Console.php
           php -l check32.php
-          php -d zend.assertions=1 -d assert.exception=1 index.php console test32 > "$RUNNER_TEMP/extra.log" 2>&1 || true
+          php -d zend.assertions=1 -d assert.exception=1 index.php console test32 > "$RUNNER_TEMP/extra.log" 2>&1 || { tail -c 910 "$RUNNER_TEMP/extra.log"; exit 1; }
+          sql "UPDATE ea_users SET language='french'"
           tail -c 910 "$RUNNER_TEMP/extra.log"
           rm check32.php
           sed -i 's|https://rdv.owavi.com|http://127.0.0.1:8082|g' config.php

@@ -15,6 +15,15 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
    await page.setViewportSize({width:w,height:900});
    await page.goto(base+'calendar');
    await page.waitForSelector('.fc-dayGridMonth-view');
+   const {slot,reply}=await page.evaluate(async()=>{
+    const slot=await (await fetch('/test-slot.json')).json();
+    const reply=await new Promise((ok,fail)=>App.Http.Calendar.checkProviderConflict(slot,ok,fail));
+    return {slot,reply};
+   });
+   assert(reply.conflict && reply.suggestions.length===3);
+   assert(reply.suggestions[0].start>=slot.start_datetime.slice(0,10)+' 11:00:00');
+   assert(reply.suggestions.every(s=>Date.parse(s.end.replace(' ','T')+'Z')-Date.parse(s.start.replace(' ','T')+'Z')===1800000));
+   console.log('BUSY_ALTERNATIVES_OK',w);
    await page.click('.fc-rdvTwoMonths-button');
    await page.waitForSelector('.fc-multimonth-month');
    assert.equal(await page.locator('.fc-multimonth-month').count(),2);

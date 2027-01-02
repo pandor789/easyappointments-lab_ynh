@@ -20,6 +20,10 @@ foreach ($inputs as $store=>[$url,$hour]) {
     assert(!str_contains(json_encode($store::status($provider)),'fixture'));
     assert(Outlook_calendar_store::blocksRecord(['id_users_provider'=>$id,'start_datetime'=>$time->format('Y-m-d H:i:s'),'end_datetime'=>$time->modify('+10 minutes')->format('Y-m-d H:i:s')]));
 }
+require_once APPPATH.'libraries/Calendar_supervision.php';
+$report32=Calendar_supervision::report($this->providers_model->find($id),7);
+assert($report32['extra_sources']===['outlook2'=>'cached','dav2'=>'cached']);
+fwrite(STDERR,"SUPERVISION_SOURCES_OK\n");
 assert(Dav_secondary::sameCollection($id,'https://calendar.example.invalid/dav/cal'));
 assert(count(Outlook_calendar_store::dayIntervals($provider,$day->format('Y-m-d')))===3);
 assert(!Outlook_calendar_store::blocksBooking($provider,['start_datetime'=>$day->format('Y-m-d 09:30:00'),'end_datetime'=>$day->format('Y-m-d 10:00:00')]));
@@ -52,5 +56,20 @@ assert(array_map(fn($r)=>$r['request']->getMethod(),$history)===['PROPFIND','REP
 assert(count($busy)===1 && array_keys($busy[0])===['start_utc','end_utc']);
 assert(strtotime($busy[0]['start_utc'])===$day->getTimestamp()+3600);
 fwrite(STDERR,"DAV_READ_ONLY_AND_PRIVATE_OK\n");
+// A real local busy row without a verified journal entry in the disposable test database.
+require_once APPPATH.'libraries/Calendar_layers.php';
+$slot=['id_users_provider'=>$id,'id_services'=>$this->providers_model->get_service_ids($id)[0],
+    'start_datetime'=>$day->format('Y-m-d 10:00:00'),'end_datetime'=>$day->format('Y-m-d 10:30:00')];
+$row=['book_datetime'=>gmdate('Y-m-d H:i:s'),'start_datetime'=>$slot['start_datetime'],
+    'end_datetime'=>$day->format('Y-m-d 11:00:00'),'is_unavailability'=>1,
+    'id_users_provider'=>$id,'id_caldav_calendar'=>'demo-unverified','notes'=>'NOT_PUBLIC'];
+assert($this->db->insert('appointments',$row));
+$row['id']=$this->db->insert_id();
+$masked=Calendar_layers::decorate(['appointments'=>[], 'unavailabilities'=>[$row]],[$provider],
+    $day->format('Y-m-d'),$day->modify('+1 day')->format('Y-m-d'))['unavailabilities'][0];
+assert($masked['calendar_source']==='external_unknown' && str_contains($masked['calendar_source_label'],'CalDAV'));
+assert(!str_contains(json_encode($masked),'NOT_PUBLIC') && !str_contains(json_encode($masked),'demo-unverified'));
+file_put_contents(FCPATH.'test-slot.json', json_encode($slot));
+fwrite(STDERR,"MASKED_UNVERIFIED_BLOCK_OK\n");
 fwrite(STDERR,"THREE_READ_ONLY_SOURCES_OK\n");
 } catch(Throwable $e) { fwrite(STDERR,get_class($e)." ".$e->getMessage()." at ".basename($e->getFile()).":".$e->getLine()."\n");exit(1); }
