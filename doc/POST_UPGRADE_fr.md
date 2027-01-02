@@ -1,1 +1,3 @@
-Vérifiez vos réglages, les tâches et la file de notifications avant une réservation de contrôle.
+Les calendriers déjà connectés restent en place. Dans Intégrations, choisissez un organisateur puis un abonnement Outlook 1 ou 2, ou ajoutez le calendrier Caldav_Baïkal secondaire avec son URL complète. Seul l’agenda CalDAV principal reçoit les rendez-vous. La lecture secondaire dépend de la tâche Baïkal. Les abonnements ICS dépendent de la tâche Outlook. Vérifiez le dernier relevé de chaque source. Une source activée dont le relevé ne peut être confirmé protège les disponibilités.
+
+La vue Mois est prioritaire. La vue 2 mois avance d’un mois à la fois. Dans la vue Jour, le défilement donne accès aux 24 heures. Les cases de l’agenda ne changent que l’affichage. La rubrique Origine à vérifier indique des plages enregistrées, sans dévoiler leur contenu. Aucune suppression automatique. Les propositions de créneaux dans l’éditeur ne réservent rien avant validation.

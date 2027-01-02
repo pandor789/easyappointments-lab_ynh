@@ -1,4 +1,4 @@
-# Gestionnaire de RDV · OWAVI · 1.6.1~ynh31
+# Gestionnaire de RDV · OWAVI · 1.6.1~ynh32
 
 Paquet YunoHost pour **rdv.owavi.com** uniquement. Cette branche de production reprend l’[application validée](https://github.com/pandor789/easyappointments/tree/f0421981d1528a110fee5c33e5b74960cec27c0d) et l’archive contrôlée par SHA-256 du LAB. Le correctif dans `conf/production.patch` sépare l’identité de messagerie, le calendrier d’abonnement et les libellés. Le code de réservation, les modèles de courriel, les protections CalDAV et le schéma de base restent communs.
 
@@ -17,7 +17,7 @@ Les calendriers et les boîtes de réception restent des ressources extérieures
 Vérifiez que le domaine est présent dans YunoHost, dispose d’un certificat valide et ne sert plus d’application. Conservez la sauvegarde de la précédente installation. Aucune reprise de fiches, réservations, liens privés ou identifiants du LAB. Aucun changement de domaine du LAB.
 
 ```bash
-sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/production-owavirdv-ynh31 -a 'domain=rdv.owavi.com&init_main_permission=admins&language=french' &&
+sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/production-owavirdv-ynh32 -a 'domain=rdv.owavi.com&init_main_permission=admins&language=french' &&
 sudo yunohost app info owavirdv
 ```
 
@@ -37,3 +37,6 @@ Connectez-vous au portail YunoHost avec un compte administrateur puis ouvrez htt
 Retirez Visiteurs de la permission principale pour fermer les réservations publiques. Mettez en pause les tâches dans l’application et attendez la fin des traitements. Sauvegardez avant toute restauration. Une restauration remet les minuteurs en pause. Examinez les opérations en attente avant de les réactiver. Elle n’annule ni les e-mails remis ni les modifications distantes. Conservez le LAB sur son domaine distinct.
 
 Les mises à jour devront cibler **owavirdv** avec un paquet de production testé. Les branches LAB ne conviennent pas. Le paquet conserve les protections Postfix et utilise le secret SMTP généré par YunoHost. Les tests GitHub utilisent des données jetables et des simulations des outils YunoHost. Aucune publication automatique sur le serveur.
+Les calendriers déjà connectés restent en place. Dans Intégrations, choisissez un organisateur puis un abonnement Outlook 1 ou 2, ou ajoutez le calendrier Caldav_Baïkal secondaire avec son URL complète. Seul l’agenda CalDAV principal reçoit les rendez-vous. La lecture secondaire dépend de la tâche Baïkal. Les abonnements ICS dépendent de la tâche Outlook. Vérifiez le dernier relevé de chaque source. Une source activée dont le relevé ne peut être confirmé protège les disponibilités.
+
+La vue Mois est prioritaire. La vue 2 mois avance d’un mois à la fois. Dans la vue Jour, le défilement donne accès aux 24 heures. Les cases de l’agenda ne changent que l’affichage. La rubrique Origine à vérifier indique des plages enregistrées, sans dévoiler leur contenu. Aucune suppression automatique. Les propositions de créneaux dans l’éditeur ne réservent rien avant validation.

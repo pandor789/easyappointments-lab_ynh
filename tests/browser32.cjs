@@ -1,0 +1,53 @@
+const {chromium}=require('playwright-core'), assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROME,headless:true});
+ const page=await browser.newPage({viewport:{width:1440,height:910}});
+ const errors=[];
+ page.setDefaultTimeout(7500);
+ page.on('pageerror',e=>{errors.push(e.message);console.log(String(e.stack).slice(0,320))});
+ page.on('response',r=>{if(r.status()>=400)console.log(r.status(),new URL(r.url()).pathname)});
+ const base='http://127.0.0.1:8082/index.php/';
+ try{
+  await page.goto(base+'calendar');await page.fill('#username','administrator');await page.fill('#password','administrator');
+  await Promise.all([page.waitForURL(/calendar/),page.click('#login')]);
+  for(const w of [1440,820,390]){
+   await page.setViewportSize({width:w,height:900});
+   await page.goto(base+'calendar');
+   await page.waitForSelector('.fc-dayGridMonth-view');
+   await page.click('.fc-rdvTwoMonths-button');
+   await page.waitForSelector('.fc-multimonth-month');
+   assert.equal(await page.locator('.fc-multimonth-month').count(),2);
+   await page.click('.fc-timeGridDay-button');
+   await page.waitForSelector('.fc-timegrid-slot');
+   assert.equal(await page.locator('.fc-timegrid-slot-label').first().innerText(),'00:00');
+   await page.evaluate(()=>document.querySelector('#insert-appointment').click());
+   await page.waitForSelector('#rdv-find');
+   await page.click('#rdv-find');
+   await page.waitForFunction(()=>document.querySelector('#rdv-slots button')!==null);
+   assert.equal(await page.locator('#rdv-slots button').count(),3);
+   await page.locator('#rdv-slots button').first().click();
+   assert(!/am|pm/i.test(await page.inputValue('#start-datetime')));
+   console.log('CALENDAR_SLOTS_OK',w);
+   await page.goto(base+'providers');
+   assert(!await page.isVisible('#filter-providers .key'));
+   await page.locator('#filter-providers .results .provider-row').first().click();
+   await page.click('#edit-provider');await page.click('[href="#working-plan"]');
+   await page.waitForSelector('.working-plan .work-start:enabled');
+   const field=page.locator('.working-plan .work-start:enabled').first();
+   assert(!/am|pm/i.test(await field.inputValue()));
+   await field.click();
+   await page.waitForSelector('body>.flatpickr-calendar.open');
+   assert(await page.evaluate(()=>{const t=document.querySelector('.working-plan').parentElement,r=document.querySelector('body>.flatpickr-calendar.open').getBoundingClientRect();return t.scrollWidth<=t.clientWidth+1&&r.left>=-1&&r.right<=innerWidth+1}));
+   console.log('PLAN_OK',w);
+   await page.goto(base+'booking_settings');
+   assert(!await page.locator('#rdv-custom-fields').evaluate(e=>e.open));
+   await page.click('#rdv-custom-fields summary');
+   await page.waitForSelector('#custom-field-1');
+   await page.goto(base+'outlook_settings?slot=dav2');await page.waitForSelector('#dav-url');
+   await page.goto(base+'outlook_settings?slot=outlook2');await page.waitForSelector('#outlook-ics-url');
+   console.log('SOURCE_FORMS_OK',w);
+  }
+  assert.deepEqual(errors,[]);
+ }catch(e){console.error(e.message.slice(0,420),page.url(),(await page.locator('body').innerText()).slice(0,540));process.exitCode=1}
+ finally{await browser.close()}
+})();

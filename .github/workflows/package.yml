@@ -202,9 +202,10 @@ jobs:
           prod_apply_identity
           ! grep -REn 'easyappointments-lab|rdv-test[.]owavi[.]com' "$fixture/application/" --include='*.php' || exit 1
           grep -q 'owavirdv' "$fixture/application/libraries/Ynh_mail.php"
-          while read -r file; do php -l "$fixture/$file"; done < <(awk '/^\+\+\+ b\// {print substr($2,3)}' conf/production.patch)
+          while read -r file; do case "$file" in *.php) php -l "$fixture/$file";; *.js) node --check "$fixture/$file";; esac; done < <(awk '/^\+\+\+ b\// {print substr($2,3)}' conf/production.patch)
           sed -e 's/__DOMAIN__/rdv.owavi.com/g' -e 's/__LANGUAGE__/french/g' -e 's/__DB_NAME__/owavirdv/g' -e 's/__DB_USER__/owavirdv/g' -e 's/__DB_PWD__/fake-password-ci-only/g' -e 's/localhost/127.0.0.1/g' conf/config.php > "$fixture/config.php"
           cp conf/email.php "$fixture/application/config/email.php"
+          root="$PWD"
           cd "$fixture"
           php -d zend.assertions=1 -d assert.exception=1 -r '
             define("BASEPATH", __DIR__);
@@ -228,3 +229,19 @@ jobs:
           done
           php index.php console migrate
           echo EMPTY_AGENDA_AND_PAUSED_TASKS_OK
+
+          test "$(sql "SELECT version FROM ea_migrations")" = 79
+          grep -q 'ynh32' application/config/app.php
+          sed -i '/class Console extends EA_Controller/{n;a\    public function test32(): void { require FCPATH."check32.php"; }
+          }' application/controllers/Console.php
+          cp "$root/tests/production32.php" check32.php
+          php -d zend.assertions=1 -d assert.exception=1 index.php console test32 > "$RUNNER_TEMP/extra.log" 2>&1 || { tail -c 900 "$RUNNER_TEMP/extra.log"; exit 1; }
+          grep -F THREE_READ_ONLY_SOURCES_OK "$RUNNER_TEMP/extra.log" || { tail -c 900 "$RUNNER_TEMP/extra.log"; exit 1; }
+          sed -i 's|https://rdv.owavi.com|http://127.0.0.1:8082|g' config.php
+          php -S 127.0.0.1:8082 -t . >"$RUNNER_TEMP/web.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          cd "$RUNNER_TEMP"
+          npm install --ignore-scripts --no-audit --no-fund playwright-core@1.55.0
+          cp "$root/tests/browser32.cjs" .
+          CHROME="$(command -v google-chrome)" node browser32.cjs || { tail -c 800 "$RUNNER_TEMP/web.log"; exit 1; }
