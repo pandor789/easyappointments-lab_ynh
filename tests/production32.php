@@ -18,6 +18,36 @@ if ($scenario=getenv('EA_VISUAL_STALE')) {
 }
 $zone=new DateTimeZone($provider['timezone']);
 $day=new DateTimeImmutable('tomorrow',$zone);
+if ($race=getenv('EA_RACE')) {
+    if (!is_cli() || getenv('GITHUB_ACTIONS')!=='true' || Config::DB_HOST!=='127.0.0.1' || Config::DB_PASSWORD!=='fake-password-ci-only') throw new RuntimeException('Invalid fixture');
+    require_once APPPATH.'libraries/Booking_commit.php';
+    $this->load->model('appointments_model');
+    $this->load->library('availability');
+    $service=$this->services_model->get()[0];
+    $service['attendants_number']=1;
+    $service['duration']=30;
+    $customer=$this->customers_model->get()[0];
+    $day=$day->modify('+5 days');
+    $provider['settings']['working_plan']=json_encode([strtolower($day->format('l'))=>['start'=>'09:00','end'=>'16:00','breaks'=>[]]]);
+    $test=['id_users_provider'=>$id,'id_users_customer'=>$customer['id'],'id_services'=>$service['id'],
+        'start_datetime'=>$day->format('Y-m-d 10:00:00'),'end_datetime'=>$day->format('Y-m-d 10:30:00'),'notes'=>'CI concurrent'];
+    $ready=getenv('RUNNER_TEMP').'/rdv-race-';
+    touch($ready.$race);
+    for($i=0;$i<200 && (!is_file($ready.'a') || !is_file($ready.'b'));$i++) usleep(25000);
+    if ($i===200) throw new RuntimeException('Barrier timed out');
+    try {
+        Booking_commit::reserve($test,false,function($slot)use($day,$service,$provider,$id){
+            $times=$this->availability->get_available_hours($day->format('Y-m-d'),$service,$provider);
+            usleep(350000);
+            return in_array('10:00',$times,true)?$id:null;
+        });
+        fwrite(STDERR,"ACCEPTED\n");
+    } catch (RuntimeException $error) {
+        if ($error->getMessage()!==lang('requested_hour_is_unavailable')) throw $error;
+        fwrite(STDERR,"REJECTED\n");
+    }
+    return;
+}
 $inputs=[
     Outlook_calendar_store::class=>['https://outlook.office.com/test/fixture.ics',9],
     Outlook_secondary::class=>['https://outlook.office.com/test/other.ics',12],
@@ -50,10 +80,24 @@ $this->db->update('outlook_secondary',['last_success'=>gmdate('Y-m-d H:i:s',time
 $stale=Outlook_calendar_store::unavailableSource($provider);
 assert($stale['slot']==='outlook2' && $stale['name']==='Test 12' && $stale['paused']);
 assert(Outlook_calendar_store::dayIntervals($provider,$day->format('Y-m-d'))===null);
+$ver=Outlook_secondary::status($provider)['policy_version'];
+Outlook_secondary::setMode($provider,120,$ver);
+assert(Outlook_secondary::status($provider)['usable'] && !Outlook_secondary::status($provider)['fresh']);
+assert(Outlook_calendar_store::status($provider)['mode']===0);
+assert(count(Outlook_calendar_store::dayIntervals($provider,$day->format('Y-m-d')))===2);
+assert(Outlook_calendar_store::blocksBooking($provider,['start_datetime'=>$day->format('Y-m-d 12:00:00'),'end_datetime'=>$day->format('Y-m-d 12:30:00')]));
+assert(!Outlook_calendar_store::blocksBooking($provider,['start_datetime'=>$day->format('Y-m-d 12:30:00'),'end_datetime'=>$day->format('Y-m-d 13:00:00')]));
+assert(Outlook_calendar_store::dayIntervals($provider,$day->modify('+120 days')->format('Y-m-d'))===null);
+try { Outlook_secondary::setMode($provider,360,$ver);throw new LogicException('Stale settings accepted'); }catch(RuntimeException $e){}
+$this->db->update('outlook_secondary',['last_success'=>gmdate('Y-m-d H:i:s',time()-7201)],['provider_id'=>$id]);
+assert(!Outlook_secondary::status($provider)['usable']);
+assert(array_map([Outlook_secondary::class,'interval'],[0,1,2,3,4,8])===[300,60,120,240,480,480]);
+fwrite(STDERR,"LIMITS_PER_SOURCE_AND_RETRIES_OK\n");
+assert(Outlook_calendar_store::dayIntervals($provider,$day->format('Y-m-d'))===null);
 assert(Outlook_secondary::refresh($provider,false,static fn()=>[]));
 assert(Outlook_calendar_store::unavailableSource($provider)===null);
 assert(Outlook_calendar_store::status($provider)['interval_count']===1);
-assert(Outlook_secondary::status($provider)['last_error']===null);
+assert(Outlook_secondary::status($provider)['last_error']===null && Outlook_secondary::status($provider)['failures']===0);
 fwrite(STDERR,"STALE_OUTLOOK_RECOVERED_OK\n");
 assert(count(Outlook_calendar_store::dayIntervals($provider,$day->format('Y-m-d')))===1);
 Outlook_secondary::disconnect($provider);

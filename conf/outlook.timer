@@ -1,9 +1,9 @@
 [Unit]
-Description=EasyAppointments OWAVI Outlook snapshot refresh every five minutes
+Description=EasyAppointments OWAVI Outlook read scheduler, five-minute cadence with faster retries
 
 [Timer]
-OnBootSec=300s
-OnUnitInactiveSec=300s
+OnBootSec=60s
+OnUnitInactiveSec=60s
 AccuracySec=1s
 Unit=__APP__-outlook.service
 

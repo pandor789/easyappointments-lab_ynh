@@ -241,6 +241,18 @@ class Baikal_acceptance extends EA_Controller
             $appointment['id_users_customer'] === $customer['id'], 'Remote move did not preserve the customer appointment.');
         $this->passed('Baikal reschedule updates EA start/end and preserves the customer');
 
+        $this->load->library('ics_file');
+        require_once APPPATH.'libraries/Appointment_letter.php';
+        $ics=Reader::read($this->ics_file->get_stream($appointment,$service,$this->provider,$customer,true))->VEVENT;
+        $this->verify((string)$ics->UID===$uid,'Mail UID differs from the original Baikal UID.');
+        foreach(['DTSTART'=>'start_datetime','DTEND'=>'end_datetime'] as $field=>$column) {
+            $this->verify($ics->$field->getDateTime()->getTimestamp()===(new DateTimeImmutable($appointment[$column],$this->today->getTimezone()))->getTimestamp(),'Mail invitation time mismatch');
+        }
+        foreach(['customer','provider'] as $audience) {
+            [$subject,$html,$plain]=Appointment_letter::compose($appointment,$this->provider,$service,$customer,[],'french',$audience,'update','Europe/Paris');
+            $this->verify(str_contains($html,'13:00') && str_contains($plain,'13:30'),'Wrong mail times');
+        }
+        $this->passed('MAIL_TEXT_HTML_ICS_BAIKAL_MATCH_OK');
         // Arbitrary remote href, independent UID and transparent toggling.
         $busyHref = 'calendar-client-random-href.ics';
         $busyUid = 'remote-busy-ci';
@@ -263,6 +275,13 @@ class Baikal_acceptance extends EA_Controller
             'DTEND;VALUE=DATE:' . $this->today->modify('+15 days')->format('Ymd'),
             'END:VEVENT','END:VCALENDAR','',
         ]));
+        $this->put('freeday.ics', implode("\r\n", [
+            'BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//EA CI//EN','BEGIN:VEVENT','UID:freeday-ci',
+            'DTSTAMP:' . gmdate('Ymd\THis\Z'), 'SUMMARY:Reminder','TRANSP:TRANSPARENT', 'DTSTART;VALUE=DATE:' .
+                $this->today->modify('+16 days')->format('Ymd'),
+            'DTEND;VALUE=DATE:' . $this->today->modify('+17 days')->format('Ymd'),
+            'END:VEVENT','END:VCALENDAR','',
+        ]));
         $this->sync();
         $this->sync();
         $series = array_values(array_filter($this->unavailabilities_model->get(),
@@ -272,6 +291,11 @@ class Baikal_acceptance extends EA_Controller
         $this->verify($starts === [$this->day(6, '09:00:00'), $this->day(8, '09:00:00')], 'Wrong recurrence projection.');
         $this->checkBusy('multiday-ci', $this->day(10, '12:00:00'), $this->day(12, '12:00:00'));
         $this->checkBusy('allday-ci', $this->day(14), $this->day(15));
+        $this->verify(!$this->busy('freeday-ci'),'Transparent reminder blocked a day.');
+        $this->verify(!Caldav_journal::remoteOverlap($this->provider,['start_datetime'=>$this->day(16,'09:00:00'),'end_datetime'=>$this->day(16,'10:00:00')]),'Free reminder blocked live check');
+        $this->verify(Caldav_journal::remoteOverlap($this->provider,['start_datetime'=>$this->day(14,'09:00:00'),'end_datetime'=>$this->day(14,'10:00:00')]),'Missing all-day block');
+        $this->verify(!Caldav_journal::remoteOverlap($this->provider,['start_datetime'=>$this->day(4,'15:00:00'),'end_datetime'=>$this->day(4,'15:30:00')]),'Hourly event expanded to entire day');
+        $this->passed('FREE_REMINDER_BUSY_DAY_HOURLY_BOUNDARY_OK');
         $this->passed('Recurring event with exclusion, multi-day and all-day event projection');
 
 
