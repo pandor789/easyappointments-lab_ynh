@@ -313,7 +313,7 @@ jobs:
           EA_SMS_FIXTURE=1 php -d zend.assertions=1 -d assert.exception=1 index.php console test32 > "$RUNNER_TEMP/sms.log" 2>&1 || { tail -c 1900 "$RUNNER_TEMP/sms.log"; exit 1; }
           grep -E 'VCARD_ORGANIZER_ONLY_ROUNDTRIP_OK|SMS_FREE_' "$RUNNER_TEMP/sms.log"
           grep -q SMS_FREE_TEST_DELAYS_MOVE_CANCEL_PRIVACY_DEDUP_OK "$RUNNER_TEMP/sms.log"
-          sql "INSERT INTO ea_rdv_planning(provider_id,revision,policy) SELECT id_users_provider,REPEAT('b',32),JSON_OBJECT('limits',JSON_ARRAY(JSON_OBJECT('quota',1))) FROM ea_appointments WHERE notes='CI concurrent'"
+          sql "UPDATE ea_rdv_planning SET revision=REPEAT('b',32),policy=JSON_OBJECT('limits',JSON_ARRAY(JSON_OBJECT('quota',1))) WHERE provider_id IN (SELECT id_users_provider FROM ea_appointments WHERE notes='CI concurrent')"
           sql "DELETE q FROM ea_appointment_notification_outbox q JOIN ea_appointments a ON a.id=q.appointment_id WHERE a.notes='CI concurrent'"
           sql "DELETE FROM ea_appointments WHERE notes='CI concurrent'"
           echo CONCURRENT_SINGLE_SLOT_SINGLE_NOTIFICATION_OK
