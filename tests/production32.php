@@ -48,6 +48,67 @@ if ($race=getenv('EA_RACE')) {
     }
     return;
 }
+
+// Fully synthetic client, provider and booking. Compare the rendered artifacts, never contact SMTP.
+$this->load->library('ics_file');
+$this->load->library('caldav_sync');
+require_once APPPATH.'libraries/Appointment_letter.php';
+$organizer=array_replace($provider,['first_name'=>'Test','last_name'=>'Organizer','email'=>'scheduler@example.invalid']);
+$client=['first_name'=>'Example','last_name'=>'Participant','email'=>'client@example.invalid','timezone'=>'Europe/Paris'];
+$case=['id'=>501,'start_datetime'=>'2027-01-09 15:30:00','end_datetime'=>'2027-01-09 16:00:00',
+    'update_datetime'=>'2027-01-02 12:00:00','id_caldav_calendar'=>'fixture-customer-uid',
+    'location'=>'','notes'=>'PRIVATE-NOTE','hash'=>'PRIVATE-MANAGEMENT-TOKEN'];
+$render=function($booking,$svc) use($organizer,$client) {
+    $make=new ReflectionMethod($this->caldav_sync,'get_appointment_ics_file');
+    $dav=Sabre\VObject\Reader::read($make->invoke($this->caldav_sync,$booking,$svc,$organizer,$client));
+    $mail=Sabre\VObject\Reader::read($this->ics_file->get_stream($booking,$svc,$organizer,$client,true));
+    $download=Sabre\VObject\Reader::read($this->ics_file->download_stream($booking,$svc,$organizer));
+    assert((string)$mail->METHOD==='REQUEST' && isset($mail->VEVENT->ORGANIZER) && count($mail->VEVENT->select('ATTENDEE'))===2);
+    foreach ([$dav,$download] as $copy) {
+        assert(!isset($copy->METHOD) && !isset($copy->VEVENT->ORGANIZER) && !isset($copy->VEVENT->ATTENDEE) && !isset($copy->VEVENT->VALARM));
+        assert(!str_contains($copy->serialize(),'client@example.invalid'));
+    }
+    foreach ([$dav,$mail,$download] as $copy) {
+        assert(!str_contains($copy->serialize(),'PRIVATE-'));
+        assert((string)$copy->VEVENT->UID===$booking['id_caldav_calendar']);
+        foreach (['DESCRIPTION','LOCATION','URL','SEQUENCE','STATUS'] as $field)
+            assert((string)($copy->VEVENT->$field??'')===(string)($mail->VEVENT->$field??''),$field);
+        foreach (['DTSTART','DTEND'] as $field)
+            assert($copy->VEVENT->$field->getDateTime()->getTimestamp()===$mail->VEVENT->$field->getDateTime()->getTimestamp());
+    }
+    assert((string)$download->VEVENT->SUMMARY===(string)$mail->VEVENT->SUMMARY);
+    return [$mail->VEVENT,$dav->VEVENT];
+};
+$testService=['name'=>'Entretien','location'=>'','description'=>''];
+Calendar_identity::saveLocal($organizer,'RDV','service','Baïkal');
+[$original,$mirror]=$render($case,$testService);
+assert((string)$original->SUMMARY==='Entretien' && (string)$mirror->SUMMARY==='Entretien');
+assert(!isset($original->DESCRIPTION) && !isset($mirror->DESCRIPTION));
+assert((string)$mirror->{'X-EA-CALENDAR'}==='RDV');
+foreach (['customer','provider'] as $audience) {
+    [, $body, $plain]=Appointment_letter::compose($case,$organizer,$testService,$client,[],'french',$audience,'create','Europe/Paris');
+    assert(!preg_match('/<del\\b|line-through/i',$body) && !str_contains($plain,'Ancien créneau'));
+    [, $changed]=Appointment_letter::compose($case,$organizer,$testService,$client,
+        ['previous_slots'=>['original'=>[1799143200,1799145000]]],'french',$audience,'update','Europe/Paris');
+    assert(substr_count($changed,'<del ' )===1 && str_contains($changed,'Ancien créneau'));
+}
+$room='https://example.invalid/meet/room?test=1&join=2';
+[$online,$second]=$render(array_replace($case,['meeting_link'=>$room,'update_datetime'=>'2027-01-02 12:10:00']),
+    ['name'=>'Échange, conseil ; projet','location'=>'Nantes, France']);
+assert((string)$online->DESCRIPTION===$room && (string)$online->URL===$room);
+assert((string)$online->SUMMARY===(string)$second->SUMMARY && (string)$online->SUMMARY==='Échange, conseil ; projet');
+assert((int)(string)$online->SEQUENCE>(int)(string)$original->SEQUENCE);
+[$unsafe]=$render($case+['meeting_link'=>'http://unsafe.invalid/test'],$testService);
+assert(!isset($unsafe->URL) && !isset($unsafe->DESCRIPTION));
+foreach (['private','prefixed','service_client','client_service'] as $mode) {
+    Calendar_identity::saveLocal($organizer,'RDV',$mode,'Baïkal');
+    [$invite,$special]=$render($case,$testService);
+    assert((string)$invite->SUMMARY===($mode==='private'?'Rendez-vous':'Entretien'));
+    assert((string)$special->SUMMARY===($mode==='private'?'Rendez-vous':
+        Calendar_identity::appointmentTitle(Calendar_identity::preferences($organizer),$testService,$client)));
+}
+Calendar_identity::saveLocal($organizer,'RDV','service','Baïkal');
+fwrite(STDERR,"THUNDERBIRD_TITLE_DESCRIPTION_RSVP_PRIVACY_RESCHEDULE_OK\n");
 $inputs=[
     Outlook_calendar_store::class=>['https://outlook.office.com/test/fixture.ics',9],
     Outlook_secondary::class=>['https://outlook.office.com/test/other.ics',12],

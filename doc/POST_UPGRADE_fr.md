@@ -1,3 +1,11 @@
+## Version 38 · Invitations et affichage Thunderbird
+
+Le réglage standard « Service seul » utilise le même titre dans la pièce jointe, le téléchargement ICS et Baïkal. Le nom de l’agenda reste visible dans le Gestionnaire. Le descriptif ne répète plus le titre. Pour les visioconférences, le lien HTTPS est conservé. Les nouvelles copies Baïkal ne contiennent plus de fiche de contact ni de notes dans la description. Les coordonnées restent consultables dans le Gestionnaire.
+
+Dans Paramètres → Intégrations → CalDAV, sélectionnez l’organisateur. La rubrique « Identité des calendriers et libellé des rendez-vous » permet de choisir « Service seul » ou de rétablir « Nom du calendrier · Service ». Les variantes comportant le nom du client restent réservées au calendrier interne et à Baïkal. Ces titres différents peuvent entraîner une comparaison dans Thunderbird. Les titres en mode privé sont neutralisés dans les fichiers ICS.
+
+Aucune modification en masse des anciens rendez-vous. Faites une nouvelle réservation avec une adresse de test. Vérifiez le titre dans Thunderbird et la présence d’un seul événement dans Baïkal. Lors d’un vrai déplacement, vérifiez l’ancien et le nouveau créneau dans le corps du courriel. Une différence réelle avec une copie antérieure peut rester signalée par le logiciel de messagerie.
+
 ## Version 37 · Exceptions par titre
 
 Dans Paramètres → Santé des calendriers, ouvrez la fiche de la connexion de l’organisateur. Dépliez « Événements non bloquants ». Les listes sont vides après la mise à jour. La tolérance de lecture et les tâches automatiques restent inchangées.

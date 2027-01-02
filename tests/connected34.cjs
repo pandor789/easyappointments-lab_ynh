@@ -37,6 +37,10 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
   assert.match(await page.innerText('#baikal-worker'),/activée|enabled/);
   assert.notEqual(await page.innerText('#baikal-last-success'),'—');
   assert.notEqual(await page.innerText('#baikal-tick'),'');
+  await page.waitForSelector('#calendar-title-format:enabled');
+  assert.equal(await page.inputValue('#calendar-title-format'),'service');
+  assert.equal(await page.locator('#calendar-title-format option[value=prefixed]').count(),1);
+  console.log('THUNDERBIRD_TITLE_PREFERENCE_OK');
   await page.goto(base+'calendar_health');
   const box=page.locator('article[id$="-main"] .rdv-keywords');
   await box.locator('summary').click();

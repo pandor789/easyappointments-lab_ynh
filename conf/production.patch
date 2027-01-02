@@ -116,7 +116,7 @@
  $config['version'] = '1.6.1'; // This must be changed manually.
  
 -$config['lab_version'] = $config['version'] . '~ynh31';
-+$config['lab_version'] = $config['version'] . '~ynh37';
++$config['lab_version'] = $config['version'] . '~ynh38';
  
  $config['url'] = Config::BASE_URL;
  
@@ -1053,17 +1053,50 @@
      private function read_calendar_report(ResponseInterface $response): array
      {
          if ($response->getStatusCode() !== 207) {
+@@ -1216,21 +1243,21 @@
+         array $provider,
+         array $customer,
+     ): string {
+-        $ics_file = $this->CI->ics_file->get_stream($appointment, $service, $provider, $customer);
+-
+-        // Baïkal receives a calendar mirror, never an iTIP invitation.
+-        // Customer notifications are owned by the EA outbox, not Thunderbird.
+-        $calendar = Reader::read($ics_file);
+-        unset($calendar->METHOD);
++        // Use the same safe, importable event as the customer download.
++        // No scheduling request, address book, private note or mail alarm in Baïkal.
++        $calendar = Reader::read($this->CI->ics_file->download_stream($appointment,$service,$provider));
+         $event = $calendar->VEVENT;
+         $instance = Caldav_journal::instanceId();
+         if (Caldav_journal::identityKind((string)$event->UID,(int)$appointment['id'],$instance)==='instance') {
+             $event->add('X-EA-INSTANCE',$instance);
+             $event->add('X-EA-ORIGIN','EasyAppointments');
+         }
+-        require_once APPPATH . 'libraries/Calendar_identity.php';
+-        $event->SUMMARY = Calendar_identity::appointmentTitle(Calendar_identity::preferences($provider), $service, $customer);
+-        unset($event->ATTENDEE, $event->ORGANIZER, $event->VALARM);
++        $prefs=Calendar_identity::preferences($provider);
++        $event->add('X-EA-CALENDAR',$prefs['ea_name']);
++        // Explicit organizer-only labels never flow back to the customer.
++        if (empty($service['is_private']) && in_array($prefs['format'],['prefixed','service_client','client_service'],true)) {
++            $event->SUMMARY=Calendar_identity::appointmentTitle($prefs,$service,$customer);
++        }
+         return $calendar->serialize();
+     }
+ 
 --- a/application/libraries/Calendar_identity.php
 +++ b/application/libraries/Calendar_identity.php
-@@ -3,7 +3,7 @@
+@@ -3,8 +3,8 @@
  /** Provider-scoped display preferences. Names and templates never change UID, credentials or availability. */
  final class Calendar_identity
  {
 -    private const DEFAULTS = ['ea_name' => 'Easy!Appointments', 'format' => 'service', 'baikal_name' => 'Baïkal', 'outlook_name' => 'Outlook'];
+-    private const FORMATS = ['service', 'service_client', 'client_service', 'private'];
 +    private const DEFAULTS = ['ea_name' => '!GestionnaireRDV!', 'format' => 'service', 'baikal_name' => 'Caldav_Baïkal', 'outlook_name' => 'Outlook'];
-     private const FORMATS = ['service', 'service_client', 'client_service', 'private'];
++    private const FORMATS = ['service', 'prefixed', 'service_client', 'client_service', 'private'];
  
      public static function name(mixed $value, string $fallback): string
+     {
 @@ -27,12 +27,14 @@
      public static function preferences(array $provider, ?string $outlookGeneration = null): array
      {
@@ -1552,6 +1585,98 @@
                      $intervals[] = [$a, $b];
                  }
              }
+--- a/application/libraries/Ics_file.php
++++ b/application/libraries/Ics_file.php
+@@ -86,15 +86,7 @@
+             $event->addLocation($location);
+         }
+ 
+-        if ($invitation) {
+-            // The calendar already carries the organizer, attendees, time and location.
+-            // Never copy address books, internal notes or private management links into an invitation.
+-            $description = [trim((string)$service['name'])];
+-            $room = trim((string)($appointment['meeting_link'] ?? ''));
+-            if (filter_var($room,FILTER_VALIDATE_URL) && strtolower((string)parse_url($room,PHP_URL_SCHEME)) === 'https') {
+-                $description[] = $room;
+-            }
+-        } else {
++        if (!$invitation) {
+             $meeting_link_content = [];
+ 
+             if (!empty($appointment['meeting_link'])) {
+@@ -128,10 +120,8 @@
+                 '',
+                 $appointment['notes'],
+             ];
+-
+-        }
+-
+-        $event->setDescription(implode("\\n", $description));
++            $event->setDescription(implode("\\n", $description));
++        }
+ 
+         $attendee = new Attendee(new Formatter());
+ 
+@@ -201,7 +191,12 @@
+         $calendarExport->setDateTimeFormat('utc');
+         $calendarExport->addCalendar($calendar);
+ 
+-        return $calendarExport->getStream();
++        $stream=$calendarExport->getStream();
++        if (!$invitation) return $stream;
++        // Keep the iTIP envelope, RSVP, timezone, alarm and revision semantics of the invitation.
++        $invite=\Sabre\VObject\Reader::read($stream);
++        $this->apply_shared_fields($invite->VEVENT,$appointment,$service,$provider);
++        return $invite->serialize();
+     }
+ 
+     /**
+@@ -252,6 +247,28 @@
+         $calendarExport->addCalendar($calendar);
+ 
+         return $calendarExport->getStream();
++    }
++
++    /** One public projection for the invitation, downloadable ICS and standard DAV copy.
++     * Thunderbird compares matching UIDs, including their summary and description.
++     * Never copy an organizer-specific title, address book or private note into the invitation.
++     */
++    private function apply_shared_fields(\Sabre\VObject\Component\VEvent $event,array $appointment,array $service,array $provider): void
++    {
++        require_once APPPATH.'libraries/Caldav_journal.php';
++        $private=!empty($service['is_private']) ||
++            (!empty($provider['id']) && Calendar_identity::preferences($provider)['format']==='private');
++        $name=trim((string)($service['name']??''));
++        $event->SUMMARY=$private || $name==='' ? 'Rendez-vous' : $name;
++        unset($event->DESCRIPTION,$event->LOCATION,$event->URL);
++        $location=trim((string)($appointment['location']??'')) ?: trim((string)($service['location']??''));
++        if ($location!=='') $event->add('LOCATION',$location);
++        $room=trim((string)($appointment['meeting_link']??''));
++        if (filter_var($room,FILTER_VALIDATE_URL) && strtolower((string)parse_url($room,PHP_URL_SCHEME))==='https'
++            && parse_url($room,PHP_URL_USER)===null && parse_url($room,PHP_URL_PASS)===null) {
++            $event->add('URL',$room);
++            if ($room!==$location) $event->add('DESCRIPTION',$room);
++        }
+     }
+ 
+     /** Importable personal calendar item: no invitations, contact data or mail alarms. */
+@@ -266,14 +283,9 @@
+             'DTSTAMP' => gmdate('Ymd\\THis\\Z'),
+             'DTSTART' => $start->format('Ymd\THis\Z'), 'DTEND' => $end->format('Ymd\THis\Z'),
+             'SEQUENCE' => $this->generate_sequence($appointment['update_datetime'] ?? null),
+-            'SUMMARY' => $service['name'], 'STATUS' => 'CONFIRMED',
++            'STATUS' => 'CONFIRMED',
+         ]);
+-        if (!empty($appointment['meeting_link']) && filter_var($appointment['meeting_link'], FILTER_VALIDATE_URL) &&
+-            parse_url($appointment['meeting_link'], PHP_URL_SCHEME) === 'https') {
+-            $event->add('URL', $appointment['meeting_link']);
+-        } elseif (!empty($appointment['location'])) {
+-            $event->add('LOCATION', $appointment['location']);
+-        }
++        $this->apply_shared_fields($event,$appointment,$service,$provider);
+         return $calendar->serialize();
+     }
+ 
 --- a/application/libraries/Outlook_calendar_store.php
 +++ b/application/libraries/Outlook_calendar_store.php
 @@ -4,13 +4,41 @@
@@ -2578,7 +2703,7 @@
                              <strong id="baikal-held">—</strong>.
                              <?= $t('Ces éléments sont protégés et ne bloquent pas la synchronisation normale.', 'These entries are held and do not block normal synchronization.') ?>
                          </div>
-@@ -78,15 +85,15 @@
+@@ -78,31 +85,32 @@
                      <h5 id="calendar-identity-heading"><?= $t('Identité des calendriers et libellé des rendez-vous', 'Calendar identity and appointment titles') ?></h5>
                      <div class="row g-3">
                          <div class="col-md-6">
@@ -2595,16 +2720,21 @@
                          </div>
                          <div class="col-md-8">
 -                            <label for="calendar-title-format" class="form-label"><?= $t('Titre des rendez-vous locaux et de leurs miroirs Baïkal', 'Local appointment and Baikal mirror titles') ?></label>
-+                            <label for="calendar-title-format" class="form-label"><?= $t('Titre des rendez-vous locaux et de leurs miroirs Caldav_Baïkal', 'Local appointment and Baikal mirror titles') ?></label>
++                            <label for="calendar-title-format" class="form-label"><?= $t('Titre des rendez-vous dans Baïkal', 'Appointment title in Baikal') ?></label>
                              <select class="form-select" id="calendar-title-format" disabled>
-                                 <option value="service"><?= $t('Nom du calendrier · Service', 'Calendar name · Service') ?></option>
+-                                <option value="service"><?= $t('Nom du calendrier · Service', 'Calendar name · Service') ?></option>
++                                <option value="service"><?= $t('Service seul · Identique à l’invitation', 'Service only · Same as invitation') ?></option>
++                                <option value="prefixed"><?= $t('Nom du calendrier · Service', 'Calendar name · Service') ?></option>
                                  <option value="service_client"><?= $t('Nom du calendrier · Service · Client', 'Calendar name · Service · Customer') ?></option>
-@@ -96,13 +103,13 @@
+                                 <option value="client_service"><?= $t('Nom du calendrier · Client · Service', 'Calendar name · Customer · Service') ?></option>
+-                                <option value="private"><?= $t('Nom du calendrier · Rendez-vous (sans détail)', 'Calendar name · Appointment (no details)') ?></option>
++                                <option value="private"><?= $t('Rendez-vous · Sans détail dans le titre', 'Appointment · No title details') ?></option>
+                             </select>
                          </div>
                          <div class="col-md-4 d-flex align-items-end"><button class="btn btn-outline-primary" type="button" id="calendar-identity-save" disabled><?= $t('Enregistrer les noms', 'Save names') ?></button></div>
                      </div>
 -                    <p class="form-text mb-0"><?= $t('La vue agenda change immédiatement. Les titres Baïkal changent lors des prochaines créations ou modifications normales, sans réécriture en masse. Le nom du client n’est inclus que si vous le choisissez. Le flux ICS privé reste anonymisé.', 'The calendar view changes immediately. Baikal titles change on subsequent normal saves, without bulk rewriting. Customer names are included only if selected. The private ICS feed remains anonymous.') ?></p>
-+                    <p class="form-text mb-0"><?= $t('La vue agenda change immédiatement. Les titres Caldav_Baïkal changent lors des prochaines créations ou modifications normales, sans réécriture en masse. Le nom du client n’est inclus que si vous le choisissez. Le flux ICS privé reste anonymisé.', 'The calendar view changes immediately. Baikal titles change on subsequent normal saves, without bulk rewriting. Customer names are included only if selected. The private ICS feed remains anonymous.') ?></p>
++                    <p class="form-text mb-0"><?= $t('Le nom du calendrier reste visible dans l’agenda interne. Pour éviter les titres barrés dans Thunderbird, choisissez « Service seul ». Les titres personnalisés restent réservés à Baïkal et peuvent y apparaître comme des modifications. Les prochains enregistrements appliqueront le choix sans réécriture en masse.', 'The calendar label stays in the internal view. Choose “Service only” to prevent crossed-out titles in Thunderbird. Custom titles are limited to Baikal and may appear as changes. New saves apply the selection without a bulk rewrite.') ?></p>
                  </div>
              </section>
              <section class="card mb-4" aria-labelledby="remote-cancel-heading">
@@ -2616,7 +2746,7 @@
                      <p class="form-text mb-0" id="remote-cancel-enabled"><?= $t('La suppression vérifiée est prioritaire sur les modifications locales. Retrouvez la dernière version dans l’historique. Les clients sont prévenus pour les rendez-vous à venir si les e-mails sont activés et leur adresse valide.', 'Confirmed deletions take priority over local edits. Find the last version in history. Future bookings with a valid address trigger mail if customer notifications are enabled.') ?></p>
                      <?php if (session('role_slug')===DB_SLUG_ADMIN): ?>
                      <a class="btn btn-outline-primary mt-3" href="<?= e(site_url('deleted_appointments')) ?>"><?= $t('Historique des suppressions','Deletion history') ?></a>
-@@ -116,8 +123,8 @@
+@@ -116,8 +124,8 @@
                  <div class="card-body">
                      <div class="d-flex flex-wrap gap-2 justify-content-between align-items-start">
                          <div>
@@ -2627,7 +2757,7 @@
                              <p class="small mb-2"><?= $t('Seuls les rendez-vous clients, sans noms, notes ni liens privés, sont inclus. Les blocages internes et événements externes ne sont pas publiés.', 'Only customer appointments, without names, notes or private links, are included. Internal restrictions and external events are not published.') ?></p>
                              <strong id="ea-subscription-status" class="small" role="status" aria-live="polite">—</strong>
                          </div>
-@@ -154,7 +161,7 @@
+@@ -154,7 +162,7 @@
                      </div>
                      <div class="row g-2 mt-3">
                          <div class="col-md-4"><div class="border rounded p-3 h-100">
@@ -2636,7 +2766,7 @@
                              <div class="small"><?= $t('Rendez-vous clients uniquement en sortie', 'Only customer appointments exported') ?></div>
                          </div></div>
                          <div class="col-md-4"><div class="border rounded p-3 h-100">
-@@ -168,7 +175,7 @@
+@@ -168,7 +176,7 @@
                              <div id="supervision-notification-counts" class="small mt-1">—</div>
                          </div></div>
                      </div>
@@ -2645,7 +2775,7 @@
                      <div id="supervision-results" hidden>
                          <p id="supervision-scope" class="small fw-semibold" role="status" aria-live="polite"></p>
                          <div id="supervision-summary" class="border rounded p-3 mb-3"></div>
-@@ -198,7 +205,7 @@
+@@ -198,7 +206,7 @@
                      </div>
                      <div id="held-review-results" hidden>
                          <div id="held-review-summary" class="small fw-semibold my-3" role="status" aria-live="polite"></div>
@@ -2654,7 +2784,7 @@
                          <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
                              <button id="held-review-all" type="button" class="btn btn-primary" disabled>
                                  <i class="fas fa-search me-2"></i><?= $t('Vérifier toutes les lignes de cette page', 'Verify all rows on this page') ?>
-@@ -223,7 +230,7 @@
+@@ -223,7 +231,7 @@
                                      <tr>
                                          <th scope="col"><?= $t('Correspondance', 'Mapping') ?></th>
                                          <th scope="col"><?= $t('Situation locale et doublons', 'Local evidence and duplicates') ?></th>
@@ -2663,7 +2793,7 @@
                                          <th scope="col"><?= $t('Traitement recommandé', 'Proposed handling') ?></th>
                                      </tr>
                                  </thead>
-@@ -248,7 +255,7 @@
+@@ -248,7 +256,7 @@
                              <label for="baikal-url" class="form-label"><?= $t('Adresse CalDAV du serveur', 'Server CalDAV address') ?></label>
                              <input id="baikal-url" class="form-control" type="url" required
                                  placeholder="https://caldav.example.org/baikal/dav.php/" autocomplete="off">

@@ -199,6 +199,16 @@ class Baikal_acceptance extends EA_Controller
         $href = rawurlencode($uid) . '.ics';
         $record = $this->remote->get($href);
         $event = Reader::read((string) $record->getBody())->VEVENT;
+        $invitation=Reader::read($this->ics_file->get_stream($appointment,$service,$this->provider,$customer,true))->VEVENT;
+        $download=Reader::read($this->ics_file->download_stream($appointment,$service,$this->provider))->VEVENT;
+        foreach ([$invitation,$download] as $copy) {
+            foreach (['UID','SUMMARY','DESCRIPTION','LOCATION','URL'] as $field) {
+                $this->verify((string)($copy->$field??'')===(string)($event->$field??''),'Mismatched calendar field '.$field);
+            }
+        }
+        $this->verify(!isset($event->DESCRIPTION) && !isset($event->VALARM) && !isset($event->ATTENDEE) &&
+            !str_contains((string)$event->SUMMARY,'!GestionnaireRDV!'),'Baikal mirror has redundant text or invitation data');
+        $this->passed('BAIKAL_THUNDERBIRD_INITIAL_INVITATION_PARITY_OK');
         $instance=Caldav_journal::instanceId();
         $this->verify(preg_match('/^ea2-[0-9a-f]{24}-[0-9a-f]{32}$/D',$uid)===1 &&
             (string)$event->{'X-EA-INSTANCE'}===$instance && (string)$event->{'X-EA-ORIGIN'}==='EasyAppointments' &&
@@ -244,6 +254,9 @@ class Baikal_acceptance extends EA_Controller
         $this->load->library('ics_file');
         require_once APPPATH.'libraries/Appointment_letter.php';
         $ics=Reader::read($this->ics_file->get_stream($appointment,$service,$this->provider,$customer,true))->VEVENT;
+        $afterMove=Reader::read((string)$this->remote->get($href)->getBody())->VEVENT;
+        $this->verify((string)$ics->SUMMARY===(string)$afterMove->SUMMARY &&
+            (string)($ics->DESCRIPTION??'')===(string)($afterMove->DESCRIPTION??''),'Title or description differs after remote move');
         $this->verify((string)$ics->UID===$uid,'Mail UID differs from the original Baikal UID.');
         foreach(['DTSTART'=>'start_datetime','DTEND'=>'end_datetime'] as $field=>$column) {
             $this->verify($ics->$field->getDateTime()->getTimestamp()===(new DateTimeImmutable($appointment[$column],$this->today->getTimezone()))->getTimestamp(),'Mail invitation time mismatch');
