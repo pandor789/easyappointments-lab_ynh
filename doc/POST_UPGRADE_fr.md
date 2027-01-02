@@ -1,3 +1,13 @@
+## Version 44 · Planning avancé
+
+La migration 085 crée une table vide. Les réglages de réservation actuels, les exceptions du planning de travail, les rendez-vous et les connexions restent en place. Tant que vous ne confirmez aucune règle, aucune limite supplémentaire ne s’applique.
+
+Depuis **Paramètres → Planning avancé** ou le **Tableau de bord**, choisissez l’organisateur, le service de référence et la portée, puis **Afficher**. Saisissez les contraintes souhaitées. **Simuler sur 7 jours** compare les heures de départ pour le service sélectionné aux mêmes dates avec et sans vos changements. Chaque jour est évalué avec les réservations réelles existantes, sans créer de réservations hypothétiques. Un calendrier invérifiable est signalé. La simulation ne garantit pas la disponibilité ultérieure. Vérifiez le récapitulatif puis confirmez **Appliquer les règles**. L’aperçu expire après 15 minutes ou une autre simulation dans la même session.
+
+Les plafonds du service et ceux de l’organisateur doivent tous deux être respectés. Le quota et la durée cumulée portent sur les réservations internes actives, comptées le jour de leur début dans le fuseau de l’organisateur. La semaine va du lundi au dimanche. Les marges encadrent les rendez-vous internes. La marge de fin et la préparation suivante s’additionnent. Le plus grand intervalle minimum applicable reste garanti. Les engagements externes gardent leur fonctionnement habituel. Le préavis et l’horizon peuvent resserrer les limites générales. Les heures exceptionnelles concernent tous les services et remplacent les horaires habituels du premier jour sélectionné. Les pauses et fermetures restent prioritaires.
+
+Pour revenir aux règles habituelles, mettez les limites de chaque portée concernée à zéro et retirez chaque exception voulue à sa date. Simulez puis confirmez. Depuis la fiche de rendez-vous, un administrateur autorisé peut confirmer une dérogation ponctuelle aux nouvelles règles. Les contrôles externes restent actifs. Un déplacement reçu via Baïkal suit toujours les règles de synchronisation existantes.
+
 ## Version 43 · Règles de disponibilité et mots-clés
 
 Dans **Paramètres → Intégrations**, suivez **Disponibilités et mots-clés** sur la carte Outlook ou Baïkal. Choisissez le calendrier et vérifiez le nom de l’organisateur. Pour Outlook et Baïkal secondaire, validez un changement d’organisateur avec **Afficher**. Le formulaire est déplié pour chaque calendrier connecté. Le lien **Santé des calendriers** rejoint la carte correspondante et ouvre ses règles. Le tableau de bord conserve les indicateurs de supervision.

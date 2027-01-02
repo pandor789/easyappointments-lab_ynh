@@ -116,7 +116,7 @@
  $config['version'] = '1.6.1'; // This must be changed manually.
  
 -$config['lab_version'] = $config['version'] . '~ynh31';
-+$config['lab_version'] = $config['version'] . '~ynh43';
++$config['lab_version'] = $config['version'] . '~ynh44';
  
  $config['url'] = Config::BASE_URL;
  
@@ -431,7 +431,7 @@
      /**
       * Check whether the provider is already booked for the requested time period.
       *
-@@ -389,18 +412,112 @@
+@@ -389,18 +412,118 @@
  
              $appointment_id = request('appointment_id');
  
@@ -492,10 +492,16 @@
 +            }
 +            $remote=$problem!==null;
 +            // The final save retains its live CalDAV verification under the sync lock.
-+            $result['conflict'] = $remote || $local;
++            $check['id_services']=$serviceId;
++            $planning=Rdv_plan::conflict($check,$id?$this->appointments_model->find($id):null);
++            $result['conflict'] = $remote || $local || $planning!=='';
++            if ($planning!=='') {
++                $result['message']='Planning avancé · '.$planning.($local?' · '.lang('provider_has_conflicting_appointment'):'');
++                $result['planning']=true;
++            }
 +            $result['suggestions'] = [];
 +            $result['timezone'] = $provider['timezone'];
-+            $result['override'] = !$remote;
++            $result['override'] = !$remote && ($planning==='' || (session('role_slug')===DB_SLUG_ADMIN && can('edit',PRIV_SYSTEM_SETTINGS)));
 +            if ($remote) $result['message']=$problem['name'].' · Créneau occupé.';
 +            if ($result['conflict'] || request('suggest')==='1') {
 +                $this->load->library('availability');
@@ -556,7 +562,32 @@
          } catch (Throwable $e) {
              json_exception($e);
          }
-@@ -593,6 +710,33 @@
+@@ -511,11 +634,13 @@
+ 
+                     $slot_provider = $this->providers_model->find((int) $appointment['id_users_provider']);
+                     $external_conflict = Caldav_journal::blocksBooking($slot_provider, $appointment);
+-                    if ($external_conflict || ($has_conflict && !$force_save)) {
++                    $planning=Rdv_plan::conflict($appointment,$exclude_appointment_id?$this->appointments_model->find($exclude_appointment_id):null);
++                    $overridePlan=$planning!=='' && $force_save && session('role_slug')===DB_SLUG_ADMIN && can('edit',PRIV_SYSTEM_SETTINGS);
++                    if ($external_conflict || ($has_conflict && !$force_save) || ($planning!=='' && !$overridePlan)) {
+                         json_response([
+                             'success' => false,
+                             'conflict' => true,
+-                            'message' => lang('provider_has_conflicting_appointment'),
++                            'message' => $planning!=='' && !$external_conflict ? 'Planning avancé · '.$planning : lang('provider_has_conflicting_appointment'),
+                         ]);
+                         return;
+                     }
+@@ -545,7 +670,7 @@
+                     $this->appointments_model->optional($appointment, $this->optional_appointment_fields);
+ 
+                     $appointment['id'] = $notify_users ? Appointment_notification_outbox::withIntent('save', $manage_mode, '',
+-                        fn() => $this->appointments_model->save($appointment)) : $this->appointments_model->save($appointment);
++                        fn() => $this->appointments_model->save($appointment,$overridePlan)) : $this->appointments_model->save($appointment,$overridePlan);
+                 } finally {
+                     Caldav_journal::unlock();
+                 }
+@@ -593,6 +718,33 @@
          } catch (Throwable $e) {
              json_exception($e);
          }
@@ -1055,6 +1086,133 @@
 +        $this->load->view('pages/rdv_board');
 +    }
 +}
+--- /dev/null
++++ b/application/controllers/Rdv_planning.php
+@@ -0,0 +1,124 @@
++<?php defined('BASEPATH') or exit('No direct script access allowed');
++require_once APPPATH.'libraries/Rdv_diagnostic.php';
++
++class Rdv_planning extends EA_Controller
++{
++    private const KEY='rdv_plan_preview';
++
++    public function __construct()
++    {
++        parent::__construct();
++        if (!session('user_id') || session('role_slug')!==DB_SLUG_ADMIN ||
++            cannot('edit',PRIV_SYSTEM_SETTINGS) || cannot('edit',PRIV_USERS) ||
++            cannot('view',PRIV_APPOINTMENTS)) show_error('Forbidden',403);
++        $this->output->set_header('Cache-Control: no-store, private');
++        $this->load->model('providers_model');
++        $this->load->model('roles_model');
++        $this->load->model('services_model');
++        $this->load->library('accounts');
++    }
++
++    public function index(): void
++    {
++        method('get');
++        $this->screen(false);
++    }
++
++    public function preview(): void
++    {
++        method('post');
++        $this->screen(true);
++    }
++
++    private function screen(bool $preview): void
++    {
++        $user=(int)session('user_id');
++        $input=$preview?$this->input->post():$this->input->get();
++        $pool=$names=$services=$labels=[];
++        foreach ($this->providers_model->get() as $provider) {
++            $pid=(int)$provider['id'];
++            if (can_manage_provider($pid)) {
++                $names[$pid]=trim($provider['first_name'].' '.$provider['last_name']);
++                $pool[$pid]=$provider;
++            }
++        }
++        $id=(int)($input['provider_id']??array_key_first($names));
++        if ($id && !isset($pool[$id])) show_error('Forbidden',403);
++        $p=$pool[$id]??null;
++        $zone=new DateTimeZone($p['timezone']??'UTC');
++        if ($p) foreach ($this->services_model->get() as $service) {
++            if (!in_array($service['id'],$p['services'])) continue;
++            $services[(int)$service['id']]=$service;
++            $labels[(int)$service['id']]=$service['name'].' · '.(int)$service['duration'].' min';
++        }
++        $sid=(int)($input['service_id']??array_key_first($labels));
++        if (!isset($services[$sid]) && ($preview || $sid)) show_error('Service indisponible',422);
++        $scope=($input['scope']??'')==='service'?$sid:0;
++        $today=new DateTimeImmutable('today',$zone);
++        $day=$input['day']??$today->modify('+1 day')->format('Y-m-d');
++        $hour=$input['hour']??'10:00';
++        $exception=$input['exception']??'keep';
++        $opens=$input['opens']??'09:00';
++        $closes=$input['closes']??'17:00';
++        foreach ([$day,$hour,$exception,$opens,$closes] as $v) if (!is_string($v)) show_error('Format invalide',422);
++        $state=Rdv_plan::read($id);
++        $live=$state['policy'];
++        $revision=$state['revision'];
++        $values=$live['limits'][$scope]??[];
++        $error='';
++        $report=$token=$candidate=null;
++        $feedback=$this->session->flashdata('plan_feedback');
++        if ($preview) {
++            $this->session->unset_userdata(self::KEY);
++            try {
++                if (!$id || !$sid || ($input['revision']??'')!==$revision) throw new RuntimeException();
++                $candidate=Rdv_plan::draft($live,$scope,$input,$day,$zone);
++                $values=$candidate['limits'][$scope]??[];
++                $this->load->library('availability');
++                if ($exception==='open' && array_key_exists($day,$this->working_plan_exceptions_model->get_by_provider($id))) {
++                    $error='Une exception existe déjà dans le planning de travail pour cette date. Modifiez-la dans l’agenda avant d’ouvrir cette journée.';
++                } else {
++                    $report=Rdv_diagnostic::inspect($p,$services[$sid],$day,$hour,[],$candidate);
++                    if ($candidate!=$live) {
++                        $token=bin2hex(random_bytes(16));
++                        $expires=time()+900;
++                        $timezone=$zone->getName();
++                        $this->session->set_userdata(self::KEY,compact('user','id','sid','scope','revision','candidate','token','expires','day','timezone'));
++                    }
++                }
++            } catch (InvalidArgumentException $e) {
++                $error='Vérifiez les plafonds et la date. Les horaires exceptionnels doivent être valides et se terminer le même jour.';
++            } catch (Throwable $e) {
++                $error='Simulation indisponible ou réglages modifiés. Rechargez le planning et relancez la simulation.';
++            }
++        }
++        html_vars(['page_title'=>'Planning avancé','active_menu'=>PRIV_SYSTEM_SETTINGS,
++            'user_display_name'=>$this->accounts->get_user_display_name($user),
++            'privileges'=>$this->roles_model->get_permissions_by_slug(session('role_slug')),
++            'plan_data'=>compact('names','id','labels','sid','scope','zone','live','revision','values','day','hour',
++                'exception','opens','closes','error','feedback','report','token','candidate')]);
++        script_vars(['user_id'=>$user,'role_slug'=>session('role_slug')]);
++        $this->load->view('pages/rdv_planning');
++    }
++
++    public function apply(): void
++    {
++        method('post');
++        $d=$this->session->userdata(self::KEY);
++        $token=$this->input->post('token');
++        if (!$d || $d['user']!==(int)session('user_id') || !is_string($token) || !hash_equals($d['token'],$token) ||
++            !can_manage_provider($d['id'])) show_error('Simulation expirée. Relancez une simulation avant d’appliquer.',409);
++        $this->session->unset_userdata(self::KEY);
++        try {
++            $p=$this->providers_model->find($d['id']);
++            if ($d['expires']<time() || $p['timezone']!==$d['timezone'] || !in_array($d['sid'],$p['services']) ||
++                $this->input->post('confirm')!=='1') throw new RuntimeException();
++            Rdv_plan::save($d['id'],$d['revision'],$d['candidate']);
++            $this->session->set_flashdata('plan_feedback','saved');
++        } catch (Throwable $e) {
++            $this->session->set_flashdata('plan_feedback','stale');
++        }
++        redirect('rdv_planning?'.http_build_query(['provider_id'=>$d['id'],'service_id'=>$d['sid'],
++            'scope'=>$d['scope']?'service':'all','day'=>$d['day']]),'location',303);
++    }
++}
 --- a/application/helpers/asset_helper.php
 +++ b/application/helpers/asset_helper.php
 @@ -26,6 +26,10 @@
@@ -1281,7 +1439,51 @@
  }
 --- a/application/libraries/Availability.php
 +++ b/application/libraries/Availability.php
-@@ -121,6 +121,7 @@
+@@ -65,6 +65,7 @@
+         array $service,
+         array $provider,
+         int|string|null $exclude_appointment_id = null,
++        ?array $policy = null,
+     ): array {
+         $exclude_appointment_id =
+             $exclude_appointment_id !== null && $exclude_appointment_id !== '' ? (int) $exclude_appointment_id : null;
+@@ -75,6 +76,17 @@
+ 
+         if ($this->CI->blocked_periods_model->is_entire_date_blocked($date)) {
+             return [];
++        }
++
++        $policy??=Rdv_plan::read((int)$provider['id'])['policy'];
++        if (isset($policy['dates'][$date])) {
++            if ($policy['dates'][$date]===false) return [];
++            // Override a copy of the weekly schedule, never the persisted working plan.
++            // Native exceptions and closures remain authoritative in both availability branches.
++            $weekly=json_decode($provider['settings']['working_plan'],true,16,JSON_THROW_ON_ERROR);
++            $weekday=strtolower(date('l',strtotime($date)));
++            $weekly[$weekday]=Rdv_plan::period($policy,$date,$weekly[$weekday]??null,false);
++            $provider['settings']['working_plan']=json_encode($weekly,JSON_THROW_ON_ERROR);
+         }
+ 
+         if ($service['attendants_number'] > 1) {
+@@ -87,7 +99,16 @@
+ 
+         $available_hours = $this->consider_book_advance_timeout($date, $available_hours, $provider);
+ 
+-        return $this->consider_future_booking_limit($date, $available_hours, $provider);
++        $hours=$this->consider_future_booking_limit($date, $available_hours, $provider);
++        if (!$hours || (empty($policy['limits']) && !isset($policy['dates'][$date]))) return $hours;
++        $check=Rdv_plan::checker($policy,$provider,(int)$service['id'],$date,$exclude_appointment_id);
++        $zone=new DateTimeZone($provider['timezone']);
++        $duration=new DateInterval('PT'.(int)$service['duration'].'M');
++        return array_values(array_filter($hours,static function($h) use ($date,$zone,$duration,$check) {
++            $start=new DateTimeImmutable($date.' '.$h,$zone);
++            $end=$start->add($duration);
++            return $start->format('H:i')===$h && $start->getOffset()===$end->getOffset() && $check($start,$end)==='';
++        }));
+     }
+ 
+     /**
+@@ -121,6 +142,7 @@
              'id_users_provider' => $provider['id'],
          ]);
  
@@ -1289,7 +1491,7 @@
          $working_plan = json_decode($provider['settings']['working_plan'], true);
  
          $working_plan_exceptions = $this->CI->working_plan_exceptions_model->get_by_provider($provider['id']);
-@@ -381,7 +382,7 @@
+@@ -381,7 +403,7 @@
          $appointments = array_values(
              array_merge(
                  $this->CI->appointments_model->get($where),
@@ -1516,16 +1718,17 @@
 +}
 --- a/application/libraries/Caldav_journal.php
 +++ b/application/libraries/Caldav_journal.php
-@@ -8,6 +8,8 @@
+@@ -8,6 +8,9 @@
  require_once APPPATH . 'libraries/Appointment_notification_outbox.php';
  require_once APPPATH . 'libraries/Outlook_calendar_store.php';
  
 +require_once APPPATH . 'libraries/Busy_origin.php';
++require_once __DIR__.'/Rdv_plan.php';
 +
  class Caldav_journal
  {
      private static int $lockDepth = 0;
-@@ -30,6 +32,7 @@
+@@ -30,6 +33,7 @@
          if ((int) ($row['acquired'] ?? 0) !== 1) {
              throw new RuntimeException('Calendar synchronization is busy; please retry.');
          }
@@ -1533,7 +1736,31 @@
          self::$lockDepth = 1;
      }
  
-@@ -535,6 +538,8 @@
+@@ -192,7 +196,7 @@
+      * Models call this around their actual insert/update/delete; no network call
+      * is made inside this transaction. $write returns the saved record ID (or null for delete).
+      */
+-    public static function localWrite(?int $id, ?int $providerId, callable $write): mixed
++    public static function localWrite(?int $id, ?int $providerId, callable $write, bool $overridePlan=false): mixed
+     {
+         if (self::$internalDepth || !self::db()->table_exists('caldav_journal')) {
+             return $write();
+@@ -218,6 +222,14 @@
+             }
+             $result = $write();
+             $after = $result ? self::local((int) $result) : ($id ? self::local($id) : null);
++
++            // Enforce opt-in limits for local bookings under the same lock as the write.
++            // Imported records and ordinary edits of an existing time are not new reservations.
++            if ($after && empty($after['is_unavailability']) && !$overridePlan &&
++                !empty($after['id_users_customer']) && !empty($after['id_services'])) {
++                $reason=Rdv_plan::conflict($after,$before);
++                if ($reason!=='') throw new RuntimeException(lang('requested_hour_is_unavailable'));
++            }
+ 
+             // Enforce Outlook for every new or moved customer appointment,
+             // including API/model callers that bypass the public booking UI.
+@@ -535,6 +547,8 @@
       */
      public static function detachProjections(array $provider): void
      {
@@ -1542,7 +1769,7 @@
          $db = self::db();
          $providerId = (int) $provider['id'];
          foreach (self::entries($provider) as $state) {
-@@ -612,6 +617,8 @@
+@@ -612,6 +626,8 @@
      public static function ackImport(array $provider, array $local, array $reported): void
      {
          if (str_contains($reported['id'], '-RECURRENCE-')) {
@@ -1551,7 +1778,7 @@
              return;
          }
          $revision = get_instance()->caldav_sync->get_event_revision($provider, $reported['id']);
-@@ -641,6 +648,17 @@
+@@ -641,6 +657,17 @@
          foreach (self::entries($provider) as $row) {
              if ($row['state'] === 'pending' || ($row['state'] === 'conflict' &&
                  !self::scoped($row))) {
@@ -1569,7 +1796,7 @@
                  return true; // Transport failure/unknown interval: fail closed.
              }
          }
-@@ -688,8 +706,9 @@
+@@ -688,8 +715,9 @@
          $CI = get_instance();
          $CI->load->library('caldav_sync');
          $events = $CI->caldav_sync->get_sync_events($provider, $local['start_datetime'], $local['end_datetime']);
@@ -3191,7 +3418,7 @@
 +}
 --- /dev/null
 +++ b/application/libraries/Rdv_diagnostic.php
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,176 @@
 +<?php defined('BASEPATH') or exit('No direct script access allowed');
 +
 +require_once __DIR__.'/Caldav_journal.php';
@@ -3226,7 +3453,7 @@
 +        } catch (Throwable $e) { return null; }
 +    }
 +
-+    public static function inspect(array $p,array $service,string $date,string $hour,array $simulation=[]): array
++    public static function inspect(array $p,array $service,string $date,string $hour,array $simulation=[],?array $proposal=null): array
 +    {
 +        $ci=get_instance();
 +        $tz=new DateTimeZone($p['timezone']);
@@ -3246,6 +3473,9 @@
 +        $exceptions=$ci->working_plan_exceptions_model->get_by_provider($p['id']);
 +        $override=array_key_exists($date,$exceptions);
 +        $period=$override?$exceptions[$date]:($plan[strtolower($start->format('l'))]??null);
++        $active=Rdv_plan::read((int)$p['id'])['policy'];
++        $period=Rdv_plan::period($active,$date,$period,$override);
++        $override=$override || isset($active['dates'][$date]);
 +        $inside=$period && $hour>=substr($period['start'],0,5) && $finish->format('Y-m-d H:i')<=$date.' '.$period['end'];
 +        $pause=false;
 +        foreach (($period['breaks']??[]) as $break) {
@@ -3253,6 +3483,10 @@
 +        }
 +        $add($override?'Planning exceptionnel':'Planning habituel',!$inside||$pause?'busy':'ok',
 +            !$period?'Journée fermée':($pause?'Pause sur cette plage':($inside?'Ouvert de ':'Hors horaires · ').$period['start'].' – '.$period['end']));
++        if ($active) {
++            $reason=Rdv_plan::checker($active,$p,(int)$service['id'],$date)($start,$finish);
++            $add('Planning avancé',$reason?'busy':'ok',$reason?:'Règles respectées');
++        }
 +        $now=new DateTimeImmutable('now',$tz);
 +        $lead=max(0,(int)setting('book_advance_timeout',0));
 +        $limit=max(0,(int)setting('future_booking_limit',90));
@@ -3309,49 +3543,50 @@
 +                $add($name,$busy?'busy':'ok',($busy?'Occupé':'Libre').($status['fresh']?' · relevé à jour':' · relevé toléré'));
 +            }
 +        }
-+        $before=(int)($simulation['before']??0);
-+        $after=(int)($simulation['after']??0);
-+        $quota=(int)($simulation['quota']??0);
-+        $simulate=$before || $after || $quota;
-+        $others=[];
-+        $counts=[];
-+        if ($simulate) {
-+            $others=$ci->db->select('start_datetime,end_datetime')->where([
-+                'id_users_provider'=>(int)$p['id'],'is_unavailability'=>0,'id_users_customer >'=>0,'id_services >'=>0,
-+                'start_datetime <'=>$day->modify('+9 days')->format('Y-m-d H:i:s'),
-+                'end_datetime >'=>$day->modify('-1 day')->format('Y-m-d H:i:s')
-+            ])->get('appointments')->result_array();
-+            $counts=array_count_values(array_map(static fn($r)=>substr($r['start_datetime'],0,10),$others));
++        // Compare both policies against one read of the primary calendar.
++        if ($proposal===null && array_sum($simulation)) {
++            $proposal=$active;
++            foreach (['before','after','quota'] as $k) if (!empty($simulation[$k])) $proposal['limits'][0][$k]=(int)$simulation[$k];
 +        }
++        $simulate=$proposal!==null;
 +        $impact='';
 +        $suggestions=[];
 +        $days=[];
 +        $available=false;
 +        $seconds=new DateInterval('PT'.$duration.'M');
-+        for ($d=0;$d<7;$d++) {
-+            $current=$day->modify('+'.$d.' days');
-+            $ymd=$current->format('Y-m-d');
-+            $hours=array_unique($ci->availability->get_available_hours($ymd,$service,$p));
++        $verified=static function(array $policy,string $ymd) use ($ci,$service,$p,$tz,$seconds,$primary): array {
++            if ($primary===null) return [];
++            $hours=array_unique($ci->availability->get_available_hours($ymd,$service,$p,null,$policy));
 +            sort($hours,SORT_STRING);
 +            $valid=[];
-+            $kept=[];
-+            $atLimit=$quota && ($counts[$ymd]??0)>=$quota;
 +            foreach ($hours as $h) {
 +                $when=new DateTimeImmutable($ymd.' '.$h,$tz);
 +                $until=$when->add($seconds);
 +                if ($when->format('H:i')!==$h || $until->getOffset()!==$when->getOffset() ||
-+                    $primary===null || self::intersects($primary,$when->format('Y-m-d H:i:s'),$until->format('Y-m-d H:i:s'))) continue;
++                    self::intersects($primary,$when->format('Y-m-d H:i:s'),$until->format('Y-m-d H:i:s'))) continue;
 +                $valid[]=$h;
-+                if ($when==$start) $available=true;
-+                // Only test the extra intervals. A shared service may have spare capacity.
-+                $gap=($before && self::intersects($others,$when->modify('-'.$before.' minutes')->format('Y-m-d H:i:s'),$when->format('Y-m-d H:i:s'))) ||
-+                     ($after && self::intersects($others,$until->format('Y-m-d H:i:s'),$until->modify('+'.$after.' minutes')->format('Y-m-d H:i:s')));
-+                if ($when==$start && $simulate) $impact=$atLimit?'Quota journalier atteint':($gap?'Marge insuffisante':'Créneau conservé');
-+                if ($gap || $atLimit) continue;
-+                $kept[]=$h;
-+                if ($when>$start && count($suggestions)<3) $suggestions[]=$when;
 +            }
-+            $days[]=['date'=>$current,'times'=>$valid,'kept'=>$kept,'count'=>$counts[$ymd]??0];
++            return $valid;
++        };
++        for ($d=0;$d<7;$d++) {
++            $current=$day->modify('+'.$d.' days');
++            $ymd=$current->format('Y-m-d');
++            $valid=$verified($active,$ymd);
++            $kept=$simulate?$verified($proposal,$ymd):$valid;
++            if (!$d) {
++                $available=in_array($hour,$valid,true);
++                if ($simulate) {
++                    $why=Rdv_plan::checker($proposal,$p,(int)$service['id'],$date)($start,$finish);
++                    $impact=in_array($hour,$kept,true)?($available?'Créneau conservé':'Créneau ouvert'):($why?:'Créneau non proposé');
++                }
++            }
++            foreach ($kept as $h) {
++                if (count($suggestions)>=3) break;
++                $when=new DateTimeImmutable($ymd.' '.$h,$tz);
++                if ($when>$start) $suggestions[]=$when;
++            }
++            $days[]=['date'=>$current,'times'=>$valid,'kept'=>$kept,
++                'unknown'=>$primary===null || $unsettled || Outlook_calendar_store::dayIntervals($p,$ymd)===null];
 +        }
 +        $uncertain=$primary===null || $unknownSource || $unsettled;
 +        if (!$available && !$uncertain && !in_array('busy',array_column($rows,'state'),true))
@@ -3457,6 +3692,186 @@
 +                ->or_where('last_success',null)->count_all_results($table)) return true;
 +        }
 +        return !$jobs['sync']['enabled'] && $db->where('caldav_sync',1)->count_all_results('user_settings')>0;
++    }
++}
+--- /dev/null
++++ b/application/libraries/Rdv_plan.php
+@@ -0,0 +1,177 @@
++<?php defined('BASEPATH') or exit('No direct script access allowed');
++
++/** An empty policy leaves all existing availability and synchronization rules intact. */
++final class Rdv_plan
++{
++    public const FIELDS=[
++        'before'=>['Préparation avant (min)',120],
++        'after'=>['Marge après (min)',120],
++        'gap'=>['Intervalle minimal (min)',240],
++        'quota'=>['Rendez-vous par jour',100],
++        'week'=>['Rendez-vous par semaine',700],
++        'minutes'=>['Durée par jour (min)',1440],
++        'lead'=>['Préavis (heures)',720],
++        'horizon'=>['Horizon (jours)',730],
++    ];
++
++    public static function read(int $id): array
++    {
++        $r=get_instance()->db->get_where('rdv_planning',['provider_id'=>$id])->row_array();
++        return ['revision'=>$r['revision']??'initial',
++            'policy'=>$r ? json_decode($r['policy'],true,16,JSON_THROW_ON_ERROR) : []];
++    }
++
++    public static function save(int $id,string $revision,array $policy): void
++    {
++        $json=json_encode($policy,JSON_THROW_ON_ERROR);
++        if (strlen($json)>60000) throw new InvalidArgumentException();
++        Caldav_journal::lock();
++        try {
++            if (self::read($id)['revision']!==$revision) throw new RuntimeException('Stale plan.');
++            if (!get_instance()->db->replace('rdv_planning',[
++                'provider_id'=>$id,'revision'=>bin2hex(random_bytes(16)),'policy'=>$json
++            ])) throw new RuntimeException('Plan not saved.');
++        } finally { Caldav_journal::unlock(); }
++    }
++
++    public static function draft(array $base,int $scope,array $input,string $day,DateTimeZone $zone): array
++    {
++        $values=[];
++        foreach (self::FIELDS as $key=>[$title,$max]) {
++            $value=filter_var($input[$key]??null,FILTER_VALIDATE_INT);
++            if ($value===false || $value<0 || $value>$max) throw new InvalidArgumentException();
++            if ($value) $values[$key]=$value;
++        }
++        if ($values) $base['limits'][$scope]=$values;
++        else unset($base['limits'][$scope]);
++        $action=$input['exception']??'keep';
++        if ($action!=='keep') {
++            if ($scope || !in_array($action,['close','open','remove'],true)) throw new InvalidArgumentException();
++            $date=DateTimeImmutable::createFromFormat('!Y-m-d',$day,$zone);
++            if (!$date || $date->format('Y-m-d')!==$day || ($action!=='remove' && $date<new DateTimeImmutable('today',$zone)))
++                throw new InvalidArgumentException();
++            if ($action==='remove') unset($base['dates'][$day]);
++            elseif ($action==='close') $base['dates'][$day]=false;
++            else {
++                $a=$input['opens']??'';
++                $b=$input['closes']??'';
++                foreach ([$a,$b] as $h) {
++                    if (!is_string($h) || !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$h) ||
++                        (new DateTimeImmutable($day.' '.$h,$zone))->format('H:i')!==$h) throw new InvalidArgumentException();
++                }
++                if ($a>=$b) throw new InvalidArgumentException();
++                $base['dates'][$day]=['start'=>$a,'end'=>$b];
++            }
++        }
++        return array_filter($base);
++    }
++
++    /** Explicit native exceptions still take priority over a proposed opening. */
++    public static function period(array $policy,string $date,?array $normal,bool $native): ?array
++    {
++        $custom=$policy['dates'][$date]??null;
++        if ($custom===false) return null;
++        if (!$custom || $native) return $normal;
++        $breaks=[];
++        foreach ($normal['breaks']??[] as $pause) {
++            if ($pause['start']<$custom['end'] && $pause['end']>$custom['start']) $breaks[]=$pause;
++        }
++        return $custom+['breaks'=>$breaks];
++    }
++
++    private static function spacing(array $general,array $service): array
++    {
++        return array_map(static fn($k)=>max($general[$k]??0,$service[$k]??0)*60,['before','after','gap']);
++    }
++
++    /** Build the daily check once, never query per candidate. Local weeks run Monday to Sunday. */
++    public static function checker(array $policy,array $p,int $sid,string $date,?int $exclude=null): Closure
++    {
++        $limits=$policy['limits']??[];
++        $window=$policy['dates'][$date]??null;
++        $global=$limits[0]??[];
++        $specific=$limits[$sid]??[];
++        $zone=new DateTimeZone($p['timezone']);
++        $now=new DateTimeImmutable('now',$zone);
++        $day=new DateTimeImmutable($date.' 00:00',$zone);
++        $week=$day->modify('monday this week');
++        $monday=$week->format('Y-m-d');
++        $next=$week->modify('+7 days')->format('Y-m-d');
++        [$before,$after,$gap]=self::spacing($global,$specific);
++        $counts=[0=>[0,0,0],$sid=>[0,0,0]];
++        $events=[];
++        if ($limits) {
++            $db=get_instance()->db;
++            if ($exclude) $db->where('id !=',$exclude);
++            $rows=$db->select('id_services,start_datetime,end_datetime,status')->where([
++                'id_users_provider'=>(int)$p['id'],'is_unavailability'=>0,'id_users_customer >'=>0,'id_services >'=>0,
++                'start_datetime <'=>$week->modify('+8 days')->format('Y-m-d H:i:s'),
++                'end_datetime >'=>$week->modify('-1 day')->format('Y-m-d H:i:s'),
++            ])->get('appointments')->result_array();
++            foreach ($rows as $row) {
++                if (in_array(mb_strtolower(trim($row['status']??'')),['cancelled','canceled','annulé','annulée','declined','refusé','refusée'],true)) continue;
++                $other=(int)$row['id_services'];
++                $d=substr($row['start_datetime'],0,10);
++                $a=(new DateTimeImmutable($row['start_datetime'],$zone))->getTimestamp();
++                $b=(new DateTimeImmutable($row['end_datetime'],$zone))->getTimestamp();
++                if ($b<=$a) continue;
++                foreach ([0,$sid] as $scope) {
++                    if ($scope && $scope!==$other) continue;
++                    if ($d>=$monday && $d<$next) $counts[$scope][1]++;
++                    if ($d===$date) {
++                        $counts[$scope][0]++;
++                        $counts[$scope][2]+=$b-$a;
++                    }
++                }
++                [$left,$right,$distance]=self::spacing($global,$limits[$other]??[]);
++                $events[]=[$a,$b,max($gap,$distance,$after+$left),max($gap,$distance,$before+$right)];
++            }
++        }
++        return static function(DateTimeImmutable $start,DateTimeImmutable $end) use (
++            $window,$date,$global,$specific,$now,$day,$counts,$sid,$events
++        ): string {
++            if ($window===false) return 'Fermeture exceptionnelle';
++            if ($window && ($start->format('H:i')<$window['start'] || $end->format('Y-m-d H:i:s')>$date.' '.$window['end'].':00'))
++                return 'Hors de la plage exceptionnelle';
++            $a=$start->getTimestamp();
++            $b=$end->getTimestamp();
++            foreach ([0=>$global,$sid=>$specific] as $scope=>$rule) {
++                $label=$scope?' · service':' · organisateur';
++                [$daily,$weekly,$used]=$counts[$scope];
++                if (!empty($rule['quota']) && $daily>=$rule['quota']) return 'Quota journalier atteint'.$label;
++                if (!empty($rule['week']) && $weekly>=$rule['week']) return 'Quota hebdomadaire atteint'.$label;
++                if (!empty($rule['minutes']) && $used+$b-$a>$rule['minutes']*60) return 'Durée journalière dépassée'.$label;
++                if (!empty($rule['lead']) && $a<$now->getTimestamp()+3600*$rule['lead']) return 'Préavis insuffisant'.$label;
++                if (!empty($rule['horizon']) && $day>$now->modify('+'.$rule['horizon'].' days')) return 'Horizon dépassé'.$label;
++            }
++            foreach ($events as [$x,$y,$prior,$later]) {
++                if (($b<=$x && $x-$b<$prior) || ($a>=$y && $a-$y<$later)) return 'Marges ou intervalle insuffisants';
++            }
++            return '';
++        };
++    }
++
++    public static function unchanged(?array $old,array $slot): bool
++    {
++        if (!$old) return false;
++        foreach (['id_users_provider','id_services','start_datetime','end_datetime'] as $k)
++            if ((string)$old[$k] !== (string)$slot[$k]) return false;
++        return true;
++    }
++
++    public static function conflict(array $slot,?array $old=null): string
++    {
++        $id=(int)$slot['id_users_provider'];
++        if (self::unchanged($old,$slot)) return '';
++        $policy=self::read($id)['policy'];
++        if (!$policy) return '';
++        $ci=get_instance();
++        $ci->load->model('providers_model');
++        $p=$ci->providers_model->find($id);
++        $zone=new DateTimeZone($p['timezone']);
++        $start=new DateTimeImmutable($slot['start_datetime'],$zone);
++        $end=new DateTimeImmutable($slot['end_datetime'],$zone);
++        $check=self::checker($policy,$p,(int)$slot['id_services'],$start->format('Y-m-d'),(int)($slot['id']??0));
++        return $check($start,$end);
 +    }
 +}
 --- /dev/null
@@ -3681,9 +4096,48 @@
 +        throw new RuntimeException('Restore the prior backup to retain the reminder log.');
 +    }
 +}
+--- /dev/null
++++ b/application/migrations/085_rdv_planning.php
+@@ -0,0 +1,19 @@
++<?php defined('BASEPATH') or exit('No direct script access allowed');
++
++class Migration_Rdv_planning extends EA_Migration
++{
++    public function up(): void
++    {
++        $table=$this->db->dbprefix('rdv_planning');
++        $this->db->query("CREATE TABLE IF NOT EXISTS `$table` (
++            provider_id BIGINT UNSIGNED PRIMARY KEY,
++            revision CHAR(32) NOT NULL,
++            policy TEXT NOT NULL
++        ) ENGINE=InnoDB");
++    }
++
++    public function down(): void
++    {
++        throw new RuntimeException('Restore the prior backup to retain scheduling rules.');
++    }
++}
 --- a/application/models/Appointments_model.php
 +++ b/application/models/Appointments_model.php
-@@ -750,7 +750,7 @@
+@@ -61,7 +61,7 @@
+      *
+      * @throws InvalidArgumentException
+      */
+-    public function save(array $appointment): int
++    public function save(array $appointment,bool $overridePlan=false): int
+     {
+         return Caldav_journal::localWrite(
+             !empty($appointment['id']) ? (int) $appointment['id'] : null,
+@@ -70,6 +70,7 @@
+                 $this->validate($appointment);
+                 return empty($appointment['id']) ? $this->insert($appointment) : $this->update($appointment);
+             },
++            $overridePlan && session('role_slug')===DB_SLUG_ADMIN && can('edit',PRIV_SYSTEM_SETTINGS),
+         );
+     }
+ 
+@@ -750,7 +751,7 @@
              throw new InvalidArgumentException('The provided start or end date time is invalid.');
          }
  
@@ -3692,7 +4146,7 @@
  
          if ($exclude_appointment_id) {
              $this->db->where('id !=', $exclude_appointment_id);
-@@ -763,12 +763,22 @@
+@@ -763,12 +764,22 @@
          // Check for overlapping appointments:
          // An overlap occurs when:  (existing_start < new_end) AND (existing_end > new_start)
  
@@ -3924,13 +4378,14 @@
  $currentLink=static fn($path)=>$sectionPath===$path?'aria-current="page"':'';
  ?>
  <h4 class=" py-3 mb-3 fw-light">
-@@ -38,7 +38,10 @@
+@@ -38,7 +38,11 @@
          </a>
      </li>
      <?php if (session('role_slug') === DB_SLUG_ADMIN && can('edit', PRIV_SYSTEM_SETTINGS)): ?>
 -    <li class="nav-item mb-3"><a id="rdv-mail-nav" class="nav-link px-0 py-2" <?= $currentLink('mail_center') ?> href="<?= site_url('mail_center') ?>"><?= config('language') === 'french' ? 'Messagerie et notifications' : 'Mail and notifications' ?></a></li>
 +    <?php if (can('edit',PRIV_USERS)): ?>
 +    <li class="nav-item mb-3"><a class="nav-link px-0 py-2" <?= $currentLink('calendar_health') ?> href="<?= e(site_url('calendar_health')) ?>">Santé des calendriers<small class="d-block rdv-nav-hint">Disponibilités et mots-clés</small></a></li>
++    <?php if (can('view',PRIV_APPOINTMENTS)): ?><li class="nav-item mb-3"><a class="nav-link px-0 py-2" <?= $currentLink('rdv_planning') ?> href="<?= e(site_url('rdv_planning')) ?>">Planning avancé</a></li><?php endif; ?>
 +    <?php endif; ?>
 +    <li class="nav-item mb-3"><a id="rdv-mail-nav"  class="nav-link px-0 py-2" <?= $currentLink('mail_center') ?> href="<?= site_url('mail_center') ?>"><?= config('language') === 'french' ? 'Messagerie et notifications' : 'Mail and notifications' ?></a></li>
      <li class="nav-item mb-3"><a id="rdv-visuals-nav" class="nav-link px-0 py-2" <?= $currentLink('mail_center/visuals') ?> href="<?= site_url('mail_center/visuals') ?>"><?= config('language') === 'french' ? 'Visuels des Courriels de RDV' : 'Appointment email previews' ?></a></li>
@@ -4743,7 +5198,7 @@
                          <div><button class="btn btn-outline-danger"><?= $t('Déconnecter', 'Disconnect') ?></button></div>
 --- /dev/null
 +++ b/application/views/pages/rdv_board.php
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,121 @@
 +<?php extend('layouts/backend_layout'); ?>
 +<?php section('content'); ?>
 +<?php
@@ -4769,7 +5224,8 @@
 +</header>
 +<?php if ($id): ?>
 +<section id="diagnostic">
-+<h2>Diagnostic des disponibilités</h2>
++<div class="rb-line"><h2>Diagnostic des disponibilités</h2>
++<a class="btn btn-outline-primary btn-sm" href="<?= e(site_url('rdv_planning').'?provider_id='.$id) ?>">Planning avancé</a></div>
 +<p>Nouvelle réservation publique · <?= e($zone) ?> · Un rendez-vous déjà enregistré compte comme occupé, même en édition.</p>
 +<?php if ($services): ?>
 +<form id="rb-form" method="get" action="<?= e($url.'#diagnostic') ?>">
@@ -4783,7 +5239,7 @@
 +<button class="btn btn-primary" type="submit">Analyser</button>
 +</div>
 +<details <?= array_sum($simulation)?'open':'' ?>><summary>Simuler des marges et un quota journalier</summary>
-+<p>Les marges réservent du temps autour du créneau étudié face aux autres rendez-vous internes. Le quota compte les rendez-vous de tous les services qui commencent ce jour-là. Zéro désactive chaque contrainte.</p>
++<p>Les marges réservent du temps autour du créneau étudié face aux autres rendez-vous internes. Le quota compte les rendez-vous de tous les services qui commencent ce jour-là. Zéro conserve la règle actuelle. Pour modifier ou désactiver les règles, ouvrez le planning avancé.</p>
 +<div class="rb-fields">
 +<?php foreach (['before'=>'Avant (min)','after'=>'Après (min)','quota'=>'Rendez-vous / jour'] as $key=>$title): ?>
 +<label><?= $title ?><input class="form-control" type="number" required name="<?= $key ?>" min="0" max="<?= $key==='quota'?50:120 ?>" value="<?= (int)$simulation[$key] ?>"></label>
@@ -4815,7 +5271,7 @@
 +<?php foreach ($report['days'] as $d): $date=$d['date']; ?>
 +<div class="rb-tile"><strong><?= $weekdays[(int)$date->format('w')].' '.$date->format('d/m') ?></strong>
 +<span><?= count($d['times']) ?> départs</span>
-+<?php if ($report['simulate']): ?><span class="rb-info"><?= count($d['kept']) ?> simulés</span><small><?= $d['count'] ?> RDV</small><?php endif; ?>
++<?php if ($report['simulate']): ?><span class="rb-info"><?= count($d['kept']) ?> simulés</span><?php endif; ?>
 +<?php if ($d['kept']): ?>
 +<details><summary>Horaires</summary>
 +<?php foreach ($d['kept'] as $h): ?><a href="<?= $slot($date,$h) ?>"><?= e($h) ?></a> <?php endforeach; ?>
@@ -4865,8 +5321,131 @@
 +</main>
 +<?php end_section('content'); ?>
 --- /dev/null
++++ b/application/views/pages/rdv_planning.php
+@@ -0,0 +1,120 @@
++<?php extend('layouts/backend_layout'); ?>
++<?php section('content'); ?>
++<?php
++extract(vars('plan_data'),EXTR_SKIP);
++$security=get_instance()->security;
++$csrf=static function() use($security) { ?>
++<input type="hidden" name="<?= e($security->get_csrf_token_name()) ?>" value="<?= e($security->get_csrf_hash()) ?>">
++<?php };
++$url=site_url('rdv_planning');
++$scopeText=$scope?('Service · '.$labels[$sid]):'Tous les services';
++$describe=static fn($r)=>$r===false?'Fermé':($r?$r['start'].' – '.$r['end']:'Planning habituel');
++$target=static fn($date)=>e($url.'?'.http_build_query(['provider_id'=>$id,'service_id'=>$sid,'day'=>$date]).'#rp-exception');
++?>
++<div class="container backend-page py-3" id="rdv-planning"><div class="row g-3">
++<aside class="col-lg-3"><?php component('settings_nav'); ?></aside>
++<main class="col-lg-9">
++<header class="rp-row"><h1>Planning avancé</h1>
++<a class="small" href="<?= e(site_url('rdv_board').'?provider_id='.$id.'#diagnostic') ?>">Diagnostic des disponibilités</a></header>
++<?php if ($feedback): ?><div role="status" class="alert <?= $feedback==='saved'?'alert-success':'alert-warning' ?>">
++<?= $feedback==='saved'?'Planning enregistré. Les rendez-vous existants sont conservés.':'Simulation expirée ou planning modifié. Relancez la simulation.' ?></div><?php endif; ?>
++<?php if ($names): ?>
++<nav class="rp-row" aria-label="Organisateur"><?php foreach ($names as $key=>$name): ?>
++<a class="btn btn-sm <?= $id===$key?'btn-primary':'btn-outline-primary' ?>" href="<?= e($url.'?provider_id='.$key) ?>"><?= e($name) ?></a>
++<?php endforeach; ?><span><?= e($zone->getName()) ?></span></nav>
++<?php else: ?>Aucun organisateur disponible.<?php endif; ?>
++<?php if ($labels): ?>
++<section>
++<div class="rp-row"><h2>Règles en vigueur</h2>
++<strong class="rp-tag"><?= $live?'Personnalisées':'Désactivées' ?></strong></div>
++<?php if (!$live): ?><p>Le planning habituel et les règles générales de réservation restent en vigueur.</p><?php endif; ?>
++<?php foreach (($live['limits']??[]) as $key=>$rules): ?>
++<div class="rp-row rp-active"><strong><?= $key?e($labels[$key]??'Ancien service'):'Tous les services' ?></strong>
++<?php foreach ($rules as $field=>$n): ?><span><?= e(Rdv_plan::FIELDS[$field][0]) ?> · <?= (int)$n ?></span><?php endforeach; ?></div>
++<?php endforeach; ?>
++<?php if (!empty($live['dates'])): ?><div class="rp-row rp-dates">
++<?php foreach ($live['dates'] as $date=>$range): ?><a href="<?= $target($date) ?>"><?= e($date.' · '.$describe($range)) ?></a><?php endforeach; ?></div><?php endif; ?>
++<form action="<?= e($url) ?>" method="get" class="rp-fields" id="rp-select">
++<input type="hidden" name="provider_id" value="<?= $id ?>">
++<label>Service à examiner<select class="form-select" name="service_id">
++<?php foreach ($labels as $key=>$title): ?><option value="<?= $key ?>" <?= $sid===$key?'selected':'' ?>><?= e($title) ?></option><?php endforeach; ?>
++</select></label>
++<label>Portée des règles<select class="form-select" name="scope"><option value="all">Tous les services</option>
++<option value="service" <?= $scope?'selected':'' ?>>Ce service uniquement</option></select></label>
++<button class="btn btn-outline-primary btn-sm">Afficher</button>
++</form>
++</section>
++<section>
++<h2><?= e($scopeText) ?></h2>
++<p>Zéro désactive une limite. Les plafonds du service s’ajoutent à ceux de l’organisateur. Les délais généraux restent prioritaires s’ils sont plus restrictifs.</p>
++<form action="<?= e(site_url('rdv_planning/preview').'#rp-result') ?>" method="post" id="rp-form">
++<?php $csrf(); ?>
++<input type="hidden" name="provider_id" value="<?= $id ?>"><input type="hidden" name="service_id" value="<?= $sid ?>">
++<input type="hidden" name="scope" value="<?= $scope?'service':'all' ?>"><input type="hidden" name="revision" value="<?= e($revision) ?>">
++<div class="rp-fields">
++<?php foreach (Rdv_plan::FIELDS as $key=>[$title,$max]): ?>
++<label><?= e($title) ?><input class="form-control" type="number" step="1" min="0" max="<?= $max ?>" required name="<?= $key ?>" value="<?= (int)($values[$key]??0) ?>"></label>
++<?php endforeach; ?>
++</div>
++<details><summary>Comment les règles se combinent-elles ?</summary>
++<p>Entre deux rendez-vous internes, la marge après le premier et la préparation du suivant s’additionnent. L’intervalle minimal s’applique s’il est plus long. Les créneaux simultanés d’un service collectif restent soumis à sa capacité.</p>
++<p>Chaque réservation compte le jour de son début, dans le fuseau de l’organisateur. La semaine commence le lundi. Les événements externes ne consomment aucun quota. Une durée de 240 minutes correspond à quatre heures.</p>
++<p>Préavis général · <?= (int)setting('book_advance_timeout',0) ?> min. Horizon général · <?= (int)setting('future_booking_limit',90) ?> jours.</p></details>
++<h3 id="rp-exception">Semaine à simuler · <?= e($labels[$sid]) ?></h3>
++<div class="rp-fields">
++<label>Premier jour<input class="form-control" type="date" name="day" required value="<?= e($day) ?>"></label>
++<label>Heure à examiner<input class="form-control" type="time" name="hour" required value="<?= e($hour) ?>"></label>
++<?php if (!$scope): ?>
++<label>Exception du premier jour<select name="exception" class="form-select">
++<?php foreach (['keep'=>'Ne rien changer','open'=>'Horaires exceptionnels','close'=>'Fermer cette journée','remove'=>'Retirer cette exception'] as $key=>$title): ?>
++<option value="<?= $key ?>" <?= $exception===$key?'selected':'' ?>><?= $title ?></option>
++<?php endforeach; ?></select></label>
++<label data-range>Ouverture<input type="time" class="form-control" name="opens" value="<?= e($opens) ?>"></label>
++<label data-range>Fermeture<input type="time" class="form-control" name="closes" value="<?= e($closes) ?>"></label>
++<?php endif; ?>
++</div>
++<?php if (!$scope): ?><p>Les horaires exceptionnels remplacent ceux du premier jour pour tous les services. Les pauses, les fermetures générales et les autres indisponibilités restent actives.</p><?php endif; ?>
++<div class="rp-row"><button type="submit" class="btn btn-primary">Simuler sur 7 jours</button>
++<button type="button" class="btn btn-outline-secondary" id="rp-zero">Mettre les limites à zéro</button>
++<a href="<?= e($url.'?provider_id='.$id.'&service_id='.$sid.'&scope='.($scope?'service':'all')) ?>">Annuler</a></div>
++</form>
++</section>
++<div id="rp-result">
++<?php if ($error): ?><p role="status" class="alert alert-warning"><?= e($error) ?></p><?php endif; ?>
++<?php if ($report): ?>
++<section>
++<h2>Aperçu sans modification</h2>
++<p><?= e($names[$id].' · '.$labels[$sid].' · '.$day.' à '.$hour) ?> · <strong><?= $report['state']==='check'?'Disponibilité à vérifier':e($report['impact']) ?></strong></p>
++<p>Nombre de départs possibles dans le planning actuel puis dans la simulation. Les départs peuvent se chevaucher.</p>
++<div class="rp-week">
++<?php foreach ($report['days'] as $d): ?>
++<div><strong><?= $d['date']->format('d/m') ?></strong>
++<?php if ($d['unknown']): ?><small>À vérifier</small><?php else: ?>
++<span><?= count($d['times']) ?> → <b><?= count($d['kept']) ?></b></span>
++<?php if ($d['kept']): ?><details><summary>Heures</summary><?= e(implode(' · ',$d['kept'])) ?></details><?php endif; ?>
++<?php endif; ?></div>
++<?php endforeach; ?></div>
++<?php if ($token): ?>
++<h3>Modifications proposées · <?= e($scopeText) ?></h3>
++<ul>
++<?php foreach (Rdv_plan::FIELDS as $key=>[$title]): $was=$live['limits'][$scope][$key]??0; $will=$values[$key]??0; if ($was===$will) continue; ?>
++<li><?= e($title) ?> · <?= $was?:'Désactivé' ?> → <?= $will?:'Désactivé' ?></li>
++<?php endforeach; ?>
++<?php if (($live['dates'][$day]??null)!==($candidate['dates'][$day]??null)): ?>
++<li><?= e($day.' · '.$describe($live['dates'][$day]??null).' → '.$describe($candidate['dates'][$day]??null)) ?></li>
++<?php endif; ?></ul>
++<form method="post" action="<?= e(site_url('rdv_planning/apply')) ?>" id="rp-apply">
++<?php $csrf(); ?><input type="hidden" name="token" value="<?= e($token) ?>">
++<label><input required type="checkbox" name="confirm" value="1"> Appliquer ces changements à <?= e($names[$id]) ?> pour les nouvelles réservations et les déplacements.</label>
++<button class="btn btn-primary mt-2">Appliquer les règles</button></form>
++<p id="rp-changed" role="status" hidden>Les valeurs ont changé. Relancez la simulation.</p>
++<?php else: ?><p>Les règles simulées sont identiques aux règles en vigueur.</p><?php endif; ?>
++</section>
++<?php endif; ?>
++</div>
++<?php else: ?><p>Aucun service associé à cet organisateur.</p><?php endif; ?>
++</main></div></div>
++<?php end_section('content'); ?>
++<?php section('scripts'); ?>
++<script src="<?= e(asset_url('assets/js/pages/rdv_planning.js',null,false)) ?>"></script>
++<?php end_section('scripts'); ?>
+--- /dev/null
 +++ b/assets/css/rdv32.css
-@@ -0,0 +1,234 @@
+@@ -0,0 +1,260 @@
 +/* Production 32. Keep input hit areas and tab order intact. */
 +:is(#filter-providers,#filter-admins,#filter-secretaries)>form{display:none!important}
 +.backend-page{--rdv-border:var(--bs-border-color,#dce5ef);font-size:.91rem;line-height:1.42}
@@ -5101,6 +5680,32 @@
 + .rdv-keywords .btn,.rdv-module-rules form>.d-flex .btn{width:100%;min-height:42px}
 + .rdv-keywords textarea.form-control{font-size:1rem}
 +}
++
++/* Advanced planning, scoped to the administration page. */
++#rdv-planning{font-size:.92rem;overflow-wrap:anywhere}
++#rdv-planning main,#rdv-planning label,#rdv-planning form{min-width:0}
++#rdv-planning section{border:1px solid var(--bs-border-color,#dce5ef);background:var(--bs-body-bg,#fff);border-radius:1rem;margin:1rem 0;padding:clamp(.85rem,2vw,1.35rem)}
++#rdv-planning .rp-row{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem;margin:.5rem 0}
++#rdv-planning header{justify-content:space-between}
++#rdv-planning h1{font-size:1.55rem;margin:0}
++#rdv-planning h2{font-size:1.12rem;margin:0}
++#rdv-planning h3{font-size:1rem;margin:1.2rem 0 .65rem}
++#rdv-planning p{font-size:.875rem;line-height:1.55;color:var(--bs-secondary-color,#52627a);margin:.65rem 0}
++#rdv-planning .rp-fields,#rdv-planning .rp-week{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:.8rem;margin:.9rem 0;align-items:end}
++#rdv-planning .form-select,#rdv-planning .form-control{font-size:1rem;width:100%;min-width:0;max-width:100%;margin:.3rem 0 0}
++#rdv-planning label{margin:0;font-size:.86rem;font-weight:500;max-width:100%}
++#rdv-planning .rp-tag,#rdv-planning .rp-active span,#rdv-planning .rp-dates a{background:var(--bs-primary-bg-subtle,#edf5ff);color:var(--bs-primary-text-emphasis,#154785);font-size:.8rem;border-radius:.65rem;padding:.27rem .6rem}
++#rdv-planning .rp-week{grid-template-columns:repeat(auto-fit,minmax(min(100%,92px),1fr));align-items:start;gap:.35rem}
++#rdv-planning .rp-week>div{background:var(--bs-tertiary-bg,#f3f7fc);display:grid;gap:.2rem;padding:.65rem .32rem;border-radius:.7rem;text-align:center}
++#rdv-planning summary{color:var(--bs-link-color,#2158b3);font-size:.87rem;font-weight:550;cursor:pointer}
++#rdv-planning #rp-apply{padding:.75rem;background:var(--bs-tertiary-bg,#f3f7fc);border-radius:.7rem}
++#rdv-planning [hidden]{display:none!important}
++#rp-result,#rp-exception{scroll-margin-top:5rem}
++@media(max-width:575px){
++ #rdv-planning .rp-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
++ #rdv-planning #rp-select,#rdv-planning #rp-exception+.rp-fields{grid-template-columns:minmax(0,1fr)}
++ #rdv-planning .btn{min-height:42px}
++}
 --- a/assets/js/components/appointments_modal.js
 +++ b/assets/js/components/appointments_modal.js
 @@ -224,7 +224,81 @@
@@ -5265,14 +5870,14 @@
 -                );
 +                offerTimes(response);
 +                if (response.override) {
-+                    $('<button type="button" class="btn btn-sm btn-outline-secondary">').text('Conserver malgré le conflit…')
++                    $('<button type="button" class="btn btn-sm btn-outline-secondary">').text(response.planning?'Déroger pour ce rendez-vous…':'Conserver malgré le conflit…')
 +                        .on('click',()=>{
 +                            if (!unchanged()) {
 +                                reset();
 +                                $('#rdv-slots').text('Les informations ont changé. Enregistrez à nouveau pour vérifier le créneau.');
 +                                return;
 +                            }
-+                            if(window.confirm('Conserver cet horaire malgré le conflit ?'))promptNotifyUsersAndSave(true);})
++                            if(window.confirm(response.planning?response.message+'\nConfirmer la dérogation pour ce seul rendez-vous ?':'Conserver cet horaire malgré le conflit ?'))promptNotifyUsersAndSave(true);})
 +                        .appendTo('#rdv-slots');
 +                }
              };
@@ -5686,6 +6291,36 @@
 +        finally { clearTimeout(timer); pending = false; }
 +    }
 +    setInterval(refresh, 60000);
++})();
+--- /dev/null
++++ b/assets/js/pages/rdv_planning.js
+@@ -0,0 +1,27 @@
++(() => {
++    const form=document.querySelector('#rp-form');
++    if (!form) return;
++    function refresh() {
++        form.querySelectorAll('[data-range]').forEach(label=>{
++            label.hidden=form.elements.exception.value!=='open';
++        });
++    }
++    function edited() {
++        refresh();
++        const apply=document.querySelector('#rp-apply');
++        if (apply) {
++            apply.hidden=true;
++            apply.querySelector('button').disabled=true;
++            document.querySelector('#rp-changed').hidden=false;
++        }
++    }
++    for (const event of ['input','change']) {
++        form.addEventListener(event,edited);
++        document.querySelector('#rp-select').addEventListener(event,edited);
++    }
++    document.querySelector('#rp-zero').addEventListener('click',()=>{
++        form.querySelectorAll('input[type=number]').forEach(input=>input.value='0');
++        edited();
++    });
++    refresh();
 +})();
 --- a/assets/js/utils/calendar_default_view.js
 +++ b/assets/js/utils/calendar_default_view.js

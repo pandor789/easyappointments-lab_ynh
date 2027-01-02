@@ -23,6 +23,61 @@ if (getenv('EA_BOOKING_FIXTURE')==='1') {
             assert(Booking_commit::customerBusy($client,$slot($offset,$duration,$zone),$zone)===$expected);
         assert(!Booking_commit::customerBusy($client,['id'=>$a['id']]+$slot(0,30,$zone),$zone));
     }
+    // The existing fixture contains exactly one internal appointment, 10:00–10:30.
+    $this->load->library('availability');
+    $service=$this->services_model->find($a['id_services']);
+    $service['duration']=30;
+    $service['attendants_number']=1;
+    $date=$start->format('Y-m-d');
+    $dayProvider=$provider;
+    $dayProvider['settings']['working_plan']=json_encode([strtolower($start->format('l'))=>['start'=>'09:00','end'=>'16:00','breaks'=>[]]]);
+    $sid=(int)$a['id_services'];
+    $free=fn($policy,$exclude=null)=>$this->availability->get_available_hours($date,$service,$dayProvider,$exclude,$policy);
+    $active=Rdv_plan::read($id);
+    assert($active===['revision'=>'initial','policy'=>[]]);
+    $plain=$free(null);
+    assert(in_array('09:00',$plain,true) && in_array('10:30',$plain,true) && !in_array('10:00',$plain,true));
+    foreach (['quota'=>1,'week'=>1,'minutes'=>59,'lead'=>720,'horizon'=>1] as $limit=>$value) {
+        assert(!$free(['limits'=>[0=>[$limit=>$value]]]));
+    }
+    assert($free(['limits'=>[0=>['minutes'=>60]]])===$plain);
+    assert($free(['limits'=>[$sid+500=>['quota'=>1]]])===$plain);
+    assert(!$free(['limits'=>[$sid=>['quota'=>1]]]));
+    assert($free(['dates'=>[$date=>false]])===[]);
+    $period=['dates'=>[$date=>['start'=>'13:00','end'=>'14:00']]];
+    $special=$free($period);
+    assert(in_array('13:00',$special,true) && !in_array('09:00',$special,true));
+    $closed=$dayProvider;
+    $closed['settings']['working_plan']='{}';
+    assert(!$this->availability->get_available_hours($date,$service,$closed));
+    assert($this->availability->get_available_hours($date,$service,$closed,null,$period)===$special);
+    $distance=$free(['limits'=>[0=>['before'=>10,'after'=>20,'gap'=>15]]]);
+    assert(in_array('09:00',$distance,true) && !in_array('09:30',$distance,true)
+        && !in_array('10:30',$distance,true) && in_array('11:00',$distance,true));
+    assert(!in_array('11:00',$free(['limits'=>[0=>['gap'=>31]]]),true));
+    assert($free(null)===$plain && $db->count_all('rdv_planning')===0);
+    $zeros=array_fill_keys(array_keys(Rdv_plan::FIELDS),0);
+    $zone=new DateTimeZone($tz);
+    $sample=Rdv_plan::draft([],0,['quota'=>1]+$zeros,$date,$zone);
+    assert(Rdv_plan::draft($sample,0,$zeros,$date,$zone)===[]);
+    foreach ([['before'=>-1],['week'=>701],['quota'=>'2.2'],['exception'=>'open','opens'=>'19:00','closes'=>'09:30']] as $bad) {
+        try { Rdv_plan::draft([],0,$bad+$zeros,$date,$zone); assert(false); }
+        catch (InvalidArgumentException $expected) {}
+    }
+    Rdv_plan::save($id,$active['revision'],$sample);
+    assert(!$free(null) && in_array('10:00',$free(null,(int)$a['id']),true));
+    assert(Rdv_plan::conflict($a,$a)==='');
+    try { Rdv_plan::save($id,'initial',[]); assert(false); } catch(RuntimeException $expected) {}
+    $second=$slot(90,30,$tz)+['id_services'=>$sid,'id_users_provider'=>$id,'id_users_customer'=>$client];
+    assert(str_contains(Rdv_plan::conflict($second),'Quota'));
+    try {
+        Booking_commit::reserve($second,false,fn()=>$id);
+        assert(false);
+    } catch (RuntimeException $expected) { assert($expected->getMessage()===lang('requested_hour_is_unavailable')); }
+    assert($db->count_all('appointments')===1 && $db->count_all('appointment_notification_outbox')===1);
+    Rdv_plan::save($id,Rdv_plan::read($id)['revision'],[]);
+    assert($free(null)===$plain);
+    fwrite(STDERR,"PLANNING_DEFAULTS_LIMITS_SPACING_OPEN_CLOSE_STALE_ROLLBACK_OK\n");
     $person=['first_name'=>'Synthetic','last_name'=>'Rollback','email'=>'rollback@example.org','phone_number'=>'0102030405',
         'city'=>'Bordeaux','address'=>'Test','zip_code'=>'33000','timezone'=>$tz];
     $invalid=$slot(80,30,$tz)+['id_users_provider'=>$id,'id_services'=>$a['id_services'],'color'=>'bad-color','notes'=>'Test'];

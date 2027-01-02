@@ -1,6 +1,6 @@
-# Gestionnaire de RDV · OWAVI · 1.6.1~ynh43
+# Gestionnaire de RDV · OWAVI · 1.6.1~ynh44
 
-La version 43 rend les règles de disponibilité et les mots-clés accessibles dans chaque module Outlook et Baïkal ainsi que dans Santé des calendriers. Voir le [guide de configuration](doc/POST_UPGRADE_fr.md).
+La version 44 ajoute le planning avancé facultatif par organisateur et par service, avec simulation sur sept jours avant application. Voir le [guide de configuration](doc/POST_UPGRADE_fr.md).
 
 Paquet YunoHost pour **rdv.owavi.com** uniquement. Cette branche de production reprend l’[application validée](https://github.com/pandor789/easyappointments/tree/f0421981d1528a110fee5c33e5b74960cec27c0d) et l’archive contrôlée par SHA-256 du LAB. Le correctif dans `conf/production.patch` sépare l’identité de messagerie, le calendrier d’abonnement et les libellés. La migration 082 ajoute des exceptions de disponibilité par titre. Les règles sont initialement vides. Les réglages de tolérance des abonnements sont conservés.
 
@@ -14,24 +14,24 @@ Paquet YunoHost pour **rdv.owavi.com** uniquement. Cette branche de production r
 
 Les calendriers et les boîtes de réception restent des ressources extérieures. Deux applications isolées peuvent agir sur les mêmes données si elles reçoivent les mêmes accès.
 
-## Mise à jour depuis les versions 34 à 42
+## Mise à jour depuis les versions 34 à 43
 
 Vérifiez que l’application installée est bien **owavirdv** sur **rdv.owavi.com**. La commande suivante crée une sauvegarde avant de lancer la mise à jour.
 
 ```bash
 sudo yunohost backup create --apps owavirdv &&
-sudo yunohost app upgrade owavirdv -u https://github.com/pandor789/easyappointments-lab_ynh/tree/production-owavirdv-ynh43 &&
+sudo yunohost app upgrade owavirdv -u https://github.com/pandor789/easyappointments-lab_ynh/tree/production-owavirdv-ynh44 &&
 sudo yunohost app info owavirdv
 ```
 
-La version 43 conserve les droits de lecture du serveur web sur les scripts et styles corrigés. Chaque organisateur dispose d’un agenda Baïkal principal bidirectionnel, d’un Baïkal secondaire facultatif en lecture seule et de deux abonnements Outlook ICS en lecture seule. Les tâches en pause le restent. Conservez les réglages existants et suivez le [contrôle après mise à jour](doc/POST_UPGRADE_fr.md). Les instructions de première installation ne concernent pas les mises à jour.
+La version 44 conserve les droits de lecture du serveur web sur les scripts et styles corrigés. Chaque organisateur dispose d’un agenda Baïkal principal bidirectionnel, d’un Baïkal secondaire facultatif en lecture seule et de deux abonnements Outlook ICS en lecture seule. Les tâches en pause le restent. Conservez les réglages existants et suivez le [contrôle après mise à jour](doc/POST_UPGRADE_fr.md). Les instructions de première installation ne concernent pas les mises à jour.
 
 ## Première installation privée
 
 Vérifiez que le domaine est présent dans YunoHost, dispose d’un certificat valide et ne sert plus d’application. Conservez la sauvegarde de la précédente installation. Aucune reprise de fiches, réservations, liens privés ou identifiants du LAB. Aucun changement de domaine du LAB.
 
 ```bash
-sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/production-owavirdv-ynh43 -a 'domain=rdv.owavi.com&init_main_permission=admins&language=french' &&
+sudo yunohost app install https://github.com/pandor789/easyappointments-lab_ynh/tree/production-owavirdv-ynh44 -a 'domain=rdv.owavi.com&init_main_permission=admins&language=french' &&
 sudo yunohost app info owavirdv
 ```
 

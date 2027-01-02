@@ -181,6 +181,45 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
   await page.goto(base+'rdv_board?check=1&day=2027-02-31&hour=15%3A00');
   assert.match(await page.innerText('#diagnostic'),/Vérifiez la date/);
   console.log('DASHBOARD_ADMIN_1440_820_390_PREFS_AND_BUSY_OK');
+  await page.goto(base+'rdv_planning');
+  const form=page.locator('#rp-form'), apply=page.locator('#rp-apply');
+  assert.match(await page.innerText('.rp-tag'),/Désactivées/);
+  assert.equal(await form.locator('input[type=number]').count(),8);
+  assert(await form.locator('input[type=number]').evaluateAll(nodes=>nodes.every(el=>el.value==='0')));
+  assert.equal(await apply.count(),0);
+  await form.locator('[name=quota]').fill('2');
+  await form.locator('[name=day]').fill(date4);
+  await form.locator('[name=exception]').selectOption('open');
+  await form.locator('[name=opens]').fill('09:00');
+  await form.locator('[name=closes]').fill('16:00');
+  await form.locator('[type=submit]').click();
+  await page.waitForSelector('#rp-apply');
+  assert.match(await page.innerText('.rp-tag'),/Désactivées/);
+  assert.equal(await page.locator('.rp-week>div').count(),7);
+  assert(!((await page.content()).includes('PRIVATE_TITLE')));
+  for(const width of [1440,820,390]){
+    await page.setViewportSize({width,height:900});
+    assert(await page.locator('#rdv-planning').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Planning width '+width);
+  }
+  await form.locator('[name=quota]').fill('3');
+  assert(!await apply.isVisible());
+  await form.locator('[type=submit]').click();
+  await page.waitForSelector('#rp-apply:visible');
+  await apply.locator('[name=confirm]').check();
+  await apply.locator('button').click();
+  await page.waitForSelector('#rdv-planning .alert-success');
+  await page.reload();
+  assert.equal(await form.locator('[name=quota]').inputValue(),'3');
+  assert.match(await page.innerText('.rp-dates'),/09:00/);
+  await page.click('#rp-zero');
+  await form.locator('[name=exception]').selectOption('remove');
+  await form.locator('[type=submit]').click();
+  await page.waitForSelector('#rp-apply');
+  await apply.locator('[name=confirm]').check();
+  await apply.locator('button').click();
+  await page.waitForSelector('#rdv-planning .alert-success');
+  assert.match(await page.innerText('.rp-tag'),/Désactivées/);
+  console.log('PLANNING_SIMULATE_EXPLICIT_APPLY_RESET_MOBILE_OK');
   assert.deepEqual(errors,[]);
   console.log('CONNECTED_VIEW_AND_SYNC_BUTTON_OK');
  }catch(e){console.error(e.message.slice(0,400),page.url(),(await page.locator('body').innerText()).slice(0,610));process.exitCode=1}
