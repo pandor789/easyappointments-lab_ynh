@@ -11,3 +11,7 @@ For an upcoming appointment, open the editor, save any changes, then use the res
 Appointment confirmations, updates and cancellations use a new layout for French and English recipients. Check each organizer’s language and time zone. Existing settings are preserved. Keep private appointment links confidential.
 
 The table view is retired. The booking list remains available. Rescheduled appointments show both times when known. Customer reminders are enabled by default in Automatic tasks. They require the active mail queue, customer notifications and a confirmation more than 24 hours ahead. Existing bookings are not enrolled during migration. Reminders more than one hour late are skipped.
+
+### Management console
+
+Settings includes nine inert examples rendered with the live email template. Clear delivery logs for a filtered appointment or the full log after confirmation. Related list statuses disappear. Queued work, active sends, move and cancellation history, tests and resends under one minute old are kept. Other integrations contains unconfigured modules. MiroTalk settings retain existing values and take priority over Jitsi when enabled. Credits and license are now under About.
