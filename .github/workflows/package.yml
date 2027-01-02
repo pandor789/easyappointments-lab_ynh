@@ -313,9 +313,27 @@ jobs:
           EA_SMS_FIXTURE=1 php -d zend.assertions=1 -d assert.exception=1 index.php console test32 > "$RUNNER_TEMP/sms.log" 2>&1 || { tail -c 1900 "$RUNNER_TEMP/sms.log"; exit 1; }
           grep -E 'VCARD_ORGANIZER_ONLY_ROUNDTRIP_OK|SMS_FREE_' "$RUNNER_TEMP/sms.log"
           grep -q SMS_FREE_TEST_DELAYS_MOVE_CANCEL_PRIVACY_DEDUP_OK "$RUNNER_TEMP/sms.log"
+          sql "INSERT INTO ea_rdv_planning(provider_id,revision,policy) SELECT id_users_provider,REPEAT('b',32),JSON_OBJECT('limits',JSON_ARRAY(JSON_OBJECT('quota',1))) FROM ea_appointments WHERE notes='CI concurrent'"
           sql "DELETE q FROM ea_appointment_notification_outbox q JOIN ea_appointments a ON a.id=q.appointment_id WHERE a.notes='CI concurrent'"
           sql "DELETE FROM ea_appointments WHERE notes='CI concurrent'"
           echo CONCURRENT_SINGLE_SLOT_SINGLE_NOTIFICATION_OK
+          rm "$RUNNER_TEMP/rdv-race-a" "$RUNNER_TEMP/rdv-race-b"
+          EA_QUOTA=1 EA_RACE=a php index.php console test32 > "$RUNNER_TEMP/race-a" 2>&1 &
+          left=$!
+          EA_QUOTA=1 EA_RACE=b php index.php console test32 > "$RUNNER_TEMP/race-b" 2>&1 &
+          right=$!
+          wait "$left" || { cat "$RUNNER_TEMP/race-a"; exit 1; }
+          wait "$right" || { cat "$RUNNER_TEMP/race-b"; exit 1; }
+          cat "$RUNNER_TEMP/race-a" "$RUNNER_TEMP/race-b" > "$RUNNER_TEMP/race"
+          cat "$RUNNER_TEMP/race"
+          test "$(grep -c ACCEPTED "$RUNNER_TEMP/race")" = 1
+          test "$(grep -c REJECTED "$RUNNER_TEMP/race")" = 1
+          test "$(sql "SELECT COUNT(*) FROM ea_appointments")" = 1
+          test "$(sql "SELECT COUNT(*) FROM ea_appointment_notification_outbox WHERE state='waiting'")" = 1
+          sql "DELETE q FROM ea_appointment_notification_outbox q JOIN ea_appointments a ON a.id=q.appointment_id WHERE a.notes='CI concurrent'"
+          sql "DELETE FROM ea_appointments WHERE notes='CI concurrent'"
+          sql "DELETE FROM ea_rdv_planning WHERE revision=REPEAT('b',32)"
+          echo PLANNING_DIFFERENT_HOURS_SINGLE_QUOTA_SINGLE_NOTIFICATION_OK
           php -d zend.assertions=1 -d assert.exception=1 index.php console test32 > "$RUNNER_TEMP/extra.log" 2>&1 || { tail -c 2300 "$RUNNER_TEMP/extra.log"; exit 1; }
           sql "UPDATE ea_users SET language='french'"
           tail -c 2300 "$RUNNER_TEMP/extra.log"
@@ -329,6 +347,8 @@ jobs:
           cp "$root/tests/browser32.cjs" .
           EA_TEST_ROOT="$fixture" CHROME="$(command -v google-chrome)" node browser32.cjs || { tail -c 800 "$RUNNER_TEMP/web.log"; exit 1; }
           rm "$fixture/check32.php"
+          # Start the connected test suite in the next 120-second request window.
+          sleep 121
           grep -F OUTLOOK_AND_BUSY_TESTS_OK "$RUNNER_TEMP/extra.log"
 
           # Scope all remote operations to an isolated loopback Baikal.

@@ -272,6 +272,10 @@ if ($race=getenv('EA_RACE')) {
     $provider['settings']['working_plan']=json_encode([strtolower($day->format('l'))=>['start'=>'09:00','end'=>'16:00','breaks'=>[]]]);
     $test=['id_users_provider'=>$id,'id_users_customer'=>$customer['id'],'id_services'=>$service['id'],
         'start_datetime'=>$day->format('Y-m-d 10:00:00'),'end_datetime'=>$day->format('Y-m-d 10:30:00'),'notes'=>'CI concurrent'];
+    if (getenv('EA_QUOTA')==='1' && $race==='b') {
+        $test['start_datetime']=$day->format('Y-m-d 13:00:00');
+        $test['end_datetime']=$day->format('Y-m-d 13:30:00');
+    }
     $ready=getenv('RUNNER_TEMP').'/rdv-race-';
     touch($ready.$race);
     for($i=0;$i<200 && (!is_file($ready.'a') || !is_file($ready.'b'));$i++) usleep(25000);
@@ -280,7 +284,7 @@ if ($race=getenv('EA_RACE')) {
         Booking_commit::reserve($test,false,function($slot)use($day,$service,$provider,$id){
             $times=$this->availability->get_available_hours($day->format('Y-m-d'),$service,$provider);
             usleep(350000);
-            return in_array('10:00',$times,true)?$id:null;
+            return in_array(substr($slot['start_datetime'],11,5),$times,true)?$id:null;
         });
         fwrite(STDERR,"ACCEPTED\n");
     } catch (RuntimeException $error) {
