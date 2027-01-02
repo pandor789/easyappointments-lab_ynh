@@ -230,7 +230,8 @@ jobs:
           php index.php console migrate
           echo EMPTY_AGENDA_AND_PAUSED_TASKS_OK
 
-          test "$(sql "SELECT version FROM ea_migrations")" = 79
+          sql "SELECT version FROM ea_migrations"
+          test "$(sql "SELECT version FROM ea_migrations")" -eq 79
           grep -q 'ynh32' application/config/app.php
           sed -i '/class Console extends EA_Controller/{n;a\    public function test32(): void { require FCPATH."check32.php"; }
           }' application/controllers/Console.php
