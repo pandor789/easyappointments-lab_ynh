@@ -269,7 +269,7 @@ jobs:
           php -d zend.assertions=1 -d assert.exception=1 index.php console test32 > "$RUNNER_TEMP/extra.log" 2>&1 || { tail -c 910 "$RUNNER_TEMP/extra.log"; exit 1; }
           sql "UPDATE ea_users SET language='french'"
           tail -c 910 "$RUNNER_TEMP/extra.log"
-          rm check32.php
+
           sed -i 's|https://rdv.owavi.com|http://127.0.0.1:8082|g' config.php
           php -S 127.0.0.1:8082 -t . >"$RUNNER_TEMP/web.log" 2>&1 &
           server=$!
@@ -277,7 +277,8 @@ jobs:
           cd "$RUNNER_TEMP"
           npm install --ignore-scripts --no-audit --no-fund playwright-core@1.55.0
           cp "$root/tests/browser32.cjs" .
-          CHROME="$(command -v google-chrome)" node browser32.cjs || { tail -c 800 "$RUNNER_TEMP/web.log"; exit 1; }
+          EA_TEST_ROOT="$fixture" CHROME="$(command -v google-chrome)" node browser32.cjs || { tail -c 800 "$RUNNER_TEMP/web.log"; exit 1; }
+          rm "$fixture/check32.php"
           grep -F OUTLOOK_AND_BUSY_TESTS_OK "$RUNNER_TEMP/extra.log"
 
           # Scope all remote operations to an isolated loopback Baikal.

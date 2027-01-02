@@ -41,12 +41,29 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
    await page.click('.fc-rdvTwoMonths-button');
    await page.waitForSelector('.fc-multimonth-month');
    assert.equal(await page.locator('.fc-multimonth-month').count(),2);
+   const scenario=state=>require('node:child_process').execFileSync('php',['index.php','console','test32'],{
+      cwd:process.env.EA_TEST_ROOT,env:{...process.env,EA_VISUAL_STALE:state}});
+   if(w===1440) scenario('age');
    const cell=page.locator('.fc-multimonth-month').nth(1).locator('td.fc-daygrid-day[data-date]:not(.fc-day-other)').nth(8);
    const target=await cell.getAttribute('data-date');
    const [suggest]=await Promise.all([page.waitForResponse(r=>r.url().includes('check_provider_conflict')),cell.locator('.fc-daygrid-day-frame').click({position:{x:6,y:6}})]);
    assert.equal(new URLSearchParams(suggest.request().postData()).get('whole_day'),'1');
    assert.equal(new URLSearchParams(suggest.request().postData()).get('start_datetime').slice(0,10),target);
    await page.waitForSelector('#appointments-modal.show');
+   if(w===1440) {
+     const issue=await suggest.json();
+     assert(issue.unverified && issue.paused && issue.refresh_slot==='outlook2');
+     await page.waitForSelector('#rdv-slots button');
+     const diagnostic=await page.innerText('#rdv-slots');
+     assert(diagnostic.includes('Outlook ESTACA test') && !diagnostic.includes('31 jours'));
+     await page.fill('#first-name','Essai');
+     scenario('renew');
+     const [updated]=await Promise.all([page.waitForResponse(r=>r.url().includes('check_provider_conflict')),page.click('#rdv-slots button')]);
+     assert.equal((await updated.json()).suggestions.length,3);
+     assert.equal(await page.inputValue('#first-name'),'Essai');
+     scenario('clear');
+     console.log('STALE_MESSAGE_AND_RETRY_KEEP_FORM_OK');
+   }
    await page.waitForSelector('#rdv-slots button');
    assert.equal(await page.locator('.fc-multimonth-month').count(),2);
    await page.click('#appointments-modal .btn-close');

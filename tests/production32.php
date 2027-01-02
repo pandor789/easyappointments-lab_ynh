@@ -4,6 +4,18 @@ try {
 assert(is_cli());
 $provider=$this->providers_model->get()[0];
 $id=(int)$provider['id'];
+if ($scenario=getenv('EA_VISUAL_STALE')) {
+    if (!is_cli() || getenv('GITHUB_ACTIONS')!=='true' || Config::DB_HOST!=='127.0.0.1' || Config::DB_PASSWORD!=='fake-password-ci-only') throw new RuntimeException('Invalid fixture');
+    if ($scenario==='age') {
+        Outlook_secondary::connect($provider,'https://outlook.office.com/test/expired.ics',static fn()=>[]);
+        Outlook_secondary::rename($provider,'Outlook ESTACA test');
+        $this->db->update('outlook_secondary',['last_success'=>gmdate('Y-m-d H:i:s',time()-1469),'attempt_token'=>str_repeat('a',32),'last_attempt'=>gmdate('Y-m-d H:i:s')],['provider_id'=>$id]);
+    } elseif ($scenario==='renew') {
+        $this->db->update('outlook_secondary',['attempt_token'=>null,'last_attempt'=>gmdate('Y-m-d H:i:s',time()-301)],['provider_id'=>$id]);
+        if (!Outlook_secondary::refresh($provider,false,static fn()=>[])) throw new RuntimeException('Fixture refresh failed');
+    } elseif ($scenario==='clear') Outlook_secondary::disconnect($provider);
+    return;
+}
 $zone=new DateTimeZone($provider['timezone']);
 $day=new DateTimeImmutable('tomorrow',$zone);
 $inputs=[

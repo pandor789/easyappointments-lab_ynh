@@ -862,7 +862,16 @@
  
 --- a/application/libraries/Calendar_layers.php
 +++ b/application/libraries/Calendar_layers.php
-@@ -55,7 +55,19 @@
+@@ -22,6 +22,8 @@
+     /** Attach scoped source provenance to the calendar response without a remote read. */
+     public static function decorate(array $response, array $providers, string $from, string $to): array
+     {
++        require_once APPPATH.'libraries/Rdv_operations.php';
++        $workers=Rdv_operations::row();
+         $byId = [];
+         $entries = [];
+         $status = [];
+@@ -55,7 +57,21 @@
                      'timezone' => $provider['timezone'],
                  ];
              }
@@ -879,11 +888,13 @@
 +                        'timezone'=>$provider['timezone']];
 +                }
 +            }
-+            $status[] = ['extra'=>$extra, 'pending_check'=>Caldav_journal::hasUnsettled($provider),'provider_id' => $id, 'provider_name' => $name, 'timezone' => $provider['timezone'],
++            $status[] = ['extra'=>$extra,
++                'sync_running'=>!empty($workers['sync']),'outlook_running'=>!empty($workers['outlook']),
++                'pending_check'=>Caldav_journal::hasUnsettled($provider),'provider_id' => $id, 'provider_name' => $name, 'timezone' => $provider['timezone'],
                  'identity' => $identity, 'baikal_enabled' => $enabled, 'baikal_last_success' => $last, 'baikal_conflicts' => $conflicts,
                  'outlook_state' => $snapshot['state'], 'outlook_last_success' => $snapshot['last_success']];
          }
-@@ -64,8 +76,9 @@
+@@ -64,8 +80,9 @@
          // Never annotate an accidental/out-of-scope record with another provider's data.
          foreach ($response['appointments'] as &$row) {
              $id = (int) $row['id_users_provider'];
@@ -894,7 +905,7 @@
              $row['calendar_title'] = Calendar_identity::appointmentTitle($prefs, $row['service'] ?? [], $row['customer'] ?? []);
              $row['calendar_source_label'] = Calendar_identity::label('ea', $prefs['ea_name']);
              $row['baikal_source_label'] = Calendar_identity::label('baikal', $prefs['baikal_name']);
-@@ -76,22 +89,18 @@
+@@ -76,22 +93,18 @@
              $id = (int) $row['id_users_provider'];
              $provider = $byId[$id] ?? null;
              $entry = $entries[$id][(int) $row['id']] ?? null;
@@ -1817,7 +1828,7 @@
                          <option value="all"><?= $t('24 heures','24 hours') ?></option>
                          <option value="detail"><?= $t('Détail · 15 min','Detail · 15 min') ?></option>
                      </select>
-@@ -106,19 +106,25 @@
+@@ -106,19 +106,31 @@
                  <strong id="calendar-layers-heading" class="visually-hidden"><?= $t('Calendriers affichés', 'Displayed calendars') ?></strong>
                  <label class="form-check form-check-inline mb-0 d-flex gap-2 align-items-center">
                      <input type="checkbox" class="form-check-input calendar-layer-toggle mt-0" id="calendar-layer-ea" value="easyappointments" checked>
@@ -1827,13 +1838,20 @@
                  <label class="form-check form-check-inline mb-0 d-flex gap-2 align-items-center">
                      <input type="checkbox" class="form-check-input calendar-layer-toggle mt-0" id="calendar-layer-baikal" value="baikal" checked>
 -                    <span class="badge" style="background:#087f71;color:white">Baïkal</span>
+-                </label>
 +                    <span class="badge" style="background:#087f71;color:white">Baïkal · Principal</span>
-                 </label>
++                </label>
++                <?php foreach (['dav2'=>'#00636b'] as $layer=>$color): ?>
++                <label class="form-check form-check-inline mb-0 d-flex gap-2 align-items-center d-none" id="layer-<?= $layer ?>">
++                    <input type="checkbox" class="form-check-input calendar-layer-toggle mt-0" value="<?= $layer ?>" checked>
++                    <span class="badge" style="background:<?= $color ?>;color:white"></span>
++                </label>
++                <?php endforeach; ?>
                  <label class="form-check form-check-inline mb-0 d-flex gap-2 align-items-center">
                      <input type="checkbox" class="form-check-input calendar-layer-toggle mt-0" id="calendar-layer-outlook" value="outlook" checked>
                      <span class="badge" style="background:#7054a0;color:white">Outlook</span>
                  </label>
-+                <?php foreach (['dav2'=>'#00636b','outlook2'=>'#74407f'] as $layer=>$color): ?>
++                <?php foreach (['outlook2'=>'#74407f'] as $layer=>$color): ?>
 +                <label class="form-check form-check-inline mb-0 d-flex gap-2 align-items-center d-none" id="layer-<?= $layer ?>">
 +                    <input type="checkbox" class="form-check-input calendar-layer-toggle mt-0" value="<?= $layer ?>" checked>
 +                    <span class="badge" style="background:<?= $color ?>;color:white"></span>
@@ -1846,7 +1864,7 @@
                  </label>
                  <?php if (can('edit', PRIV_SYSTEM_SETTINGS) && can('edit', PRIV_USERS)): ?>
              <?php if (session('role_slug')===DB_SLUG_ADMIN && can('view', PRIV_CUSTOMERS)): ?>
-@@ -130,6 +136,13 @@
+@@ -130,6 +142,13 @@
                  <?php endif; ?>
              </div>
              <div id="calendar-layers-status" role="status" aria-live="polite" class="small text-muted mt-2"></div>
@@ -1860,7 +1878,7 @@
              <details class="layer-help"><summary><?= $t('À propos des filtres', 'About filters') ?></summary><div class="small text-muted"><?= $t('Les cases modifient uniquement l’affichage. Les indisponibilités de toutes les sources restent prises en compte pour les réservations.', 'Checkboxes change visibility only. Availability still accounts for every source.') ?></div></details>
          </section>
      <?php endif; ?>
-@@ -159,11 +172,21 @@
+@@ -159,11 +178,21 @@
              <?= config('language') === 'french' ? ' conflit(s) CalDAV à traiter' : ' CalDAV conflict(s) to review' ?>
          </summary>
          <p class="mt-2 mb-1"><?= config('language') === 'french'
@@ -2164,7 +2182,7 @@
                          <div><button class="btn btn-outline-danger"><?= $t('Déconnecter', 'Disconnect') ?></button></div>
 --- /dev/null
 +++ b/assets/css/rdv32.css
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,118 @@
 +/* Production 32. Keep input hit areas and tab order intact. */
 +:is(#filter-providers,#filter-admins,#filter-secretaries)>form{display:none!important}
 +.backend-page{--rdv-border:var(--bs-border-color,#dce5ef);font-size:.91rem;line-height:1.42}
@@ -2276,7 +2294,13 @@
 +.rdv-source-tabs{display:flex;flex-wrap:wrap;gap:.45rem;justify-content:center;margin:0 auto 1rem}
 +.rdv-source-tabs .btn{flex:1 1 11rem;max-width:19rem;min-height:40px;display:grid;place-items:center;white-space:normal}
 +#baikal-secondary .form-select{min-width:0}
-+#layer-dav2{order:0}
++.rdv-source-line{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .65rem;margin:.25rem 0;font-size:.81rem;line-height:1.45}
++.rdv-source-line span{overflow-wrap:anywhere;min-width:0}
++.rdv-source-line span:first-child{font-weight:600;color:var(--bs-body-color)}
++.rdv-source-warning,.rdv-source-ok{border-radius:.4rem;padding:.2rem .48rem}
++.rdv-source-warning{color:#744106;background:#fff2d6}
++.rdv-source-warning a{color:#133e79;text-decoration:underline}
++.rdv-source-ok{color:var(--bs-body-color);background:var(--bs-tertiary-bg)}
 --- a/assets/js/components/appointments_modal.js
 +++ b/assets/js/components/appointments_modal.js
 @@ -224,7 +224,71 @@
@@ -2731,32 +2755,67 @@
              }).format(date);
          } catch (e) { return Number.isNaN(date.getTime()) ? '' : date.toISOString(); }
      }
-@@ -96,7 +97,7 @@
+@@ -95,32 +96,56 @@
+         const providers = response.calendar_layers?.providers || [];
          const states = {
              disabled: layerLabel('non connecté', 'not connected'), fresh: layerLabel('instantané récent', 'recent snapshot'),
-             partial: layerLabel('instantané sur une partie de la période', 'snapshot covers part of view'),
+-            partial: layerLabel('instantané sur une partie de la période', 'snapshot covers part of view'),
 -            stale: layerLabel('instantané périmé — réservations protégées', 'stale snapshot — bookings protected'),
++            partial: layerLabel('couverture partielle', 'snapshot covers part of view'),
 +            stale: layerLabel('lecture périmée · actualisation nécessaire avant réservation', 'stale snapshot — bookings protected'),
              outside_coverage: layerLabel('hors période couverte', 'outside coverage'),
              unavailable: layerLabel('instantané non vérifiable', 'unverified snapshot'),
          };
-@@ -108,19 +109,24 @@
-                     layerLabel('configuré, aucun succès enregistré', 'configured, no success recorded'))
-                 : layerLabel('non connecté', 'not connected');
-             const identity = provider.identity || {};
+         providers.forEach(provider => {
+             const div = document.createElement('div');
+-            const baikal = provider.baikal_enabled
+-                ? (provider.baikal_last_success ? layerLabel('dernière synchronisation : ', 'last sync: ') +
+-                    layerSyncTime(provider.baikal_last_success, provider.timezone) :
+-                    layerLabel('configuré, aucun succès enregistré', 'configured, no success recorded'))
+-                : layerLabel('non connecté', 'not connected');
+-            const identity = provider.identity || {};
 -            const baikalLabel = identity.baikal_name && identity.baikal_name !== 'Baïkal' ? 'Baïkal · ' + identity.baikal_name : 'Baïkal';
 -            const outlookLabel = identity.outlook_name && identity.outlook_name !== 'Outlook' ? 'Outlook · ' + identity.outlook_name : 'Outlook';
-+            const baikalLabel = identity.baikal_name && identity.baikal_name !== 'Caldav_Baïkal' ? 'Caldav_Baïkal · ' + identity.baikal_name : 'Caldav_Baïkal';
-+            const outlookLabel = identity.outlook_name && identity.outlook_name !== 'Outlook' ? identity.outlook_name : 'Outlook';
-             div.textContent = provider.provider_name + ' · ' + layerLabel('Fuseau de l’agenda : ', 'Calendar timezone: ') + provider.timezone + ' · ' + baikalLabel + ' : ' + baikal +
-                 (provider.baikal_conflicts ? ' · ' + provider.baikal_conflicts + ' ' + layerLabel('conflit(s)', 'conflict(s)') : '') +
-                 ' · ' + outlookLabel + ' : ' + (states[provider.outlook_state] || states.unavailable);
-             if (provider.outlook_last_success) div.textContent += ' (' + layerSyncTime(provider.outlook_last_success, provider.timezone) + ')';
-+            for (const [source,info] of Object.entries(provider.extra || {})) {
-+                div.textContent+=' · '+info.name+' · '+(states[info.state]||states.unavailable);
-+                if(info.last_success) div.textContent+=' ('+layerSyncTime(info.last_success,provider.timezone)+')';
-+            }
-+            if (provider.pending_check) div.textContent+=' · Synchronisation en attente ou conflit non localisé. Réservations suspendues pour cet agenda.';
+-            div.textContent = provider.provider_name + ' · ' + layerLabel('Fuseau de l’agenda : ', 'Calendar timezone: ') + provider.timezone + ' · ' + baikalLabel + ' : ' + baikal +
+-                (provider.baikal_conflicts ? ' · ' + provider.baikal_conflicts + ' ' + layerLabel('conflit(s)', 'conflict(s)') : '') +
+-                ' · ' + outlookLabel + ' : ' + (states[provider.outlook_state] || states.unavailable);
+-            if (provider.outlook_last_success) div.textContent += ' (' + layerSyncTime(provider.outlook_last_success, provider.timezone) + ')';
++            div.className='rdv-source-line';
++            const identity=provider.identity || {};
++            const who=document.createElement('span');
++            who.textContent=provider.provider_name+' · '+provider.timezone;
++            div.appendChild(who);
++            const addSource=(name, state, last, running, task)=>{
++                if(state==='disabled') return;
++                const cell=document.createElement('span');
++                const paused=running===false;
++                const warning=paused || ['stale','unavailable','outside_coverage','conflict'].includes(state);
++                cell.className=warning?'rdv-source-warning':'rdv-source-ok';
++                const stamp=last?layerSyncTime(last,provider.timezone):'';
++                const parts=[name];
++                if(state!=='fresh') parts.push(states[state] || states.unavailable);
++                if(paused) parts.push(layerLabel('tâche en pause','task paused'));
++                if(stamp) parts.push(stamp);
++                cell.textContent=parts.join(' · ');
++                if(warning && $calendarPage.attr('data-baikal-settings-url')){
++                    const a=document.createElement('a');
++                    const url=paused?'mail_center':task==='sync'?'caldav_settings':task==='dav2'?'baikal_readonly':'outlook_settings';
++                    a.href=App.Utils.Url.siteUrl(url)+(paused?'#rdv-jobs':'?provider_id='+provider.provider_id+(task.startsWith('outlook')?'&slot='+task:''));
++                    a.textContent=layerLabel('Vérifier','Check');
++                    cell.append(' ',a);
++                }
++                div.appendChild(cell);
++            };
++            states.unseen=layerLabel('aucun succès enregistré','no successful sync yet');
++            states.conflict=provider.baikal_conflicts+' '+layerLabel('conflit(s)','conflict(s)');
++            if(provider.baikal_enabled) addSource(identity.baikal_name==='Caldav_Baïkal'?'Baïkal · Principal':identity.baikal_name||'Baïkal',
++                provider.baikal_conflicts?'conflict':provider.baikal_last_success?'fresh':'unseen',provider.baikal_last_success,provider.sync_running,'sync');
++            const second=provider.extra?.dav2;
++            if(second) addSource(second.name,second.state,second.last_success,provider.sync_running,'dav2');
++            addSource(identity.outlook_name||'Outlook',provider.outlook_state,provider.outlook_last_success,provider.outlook_running,'outlook');
++            const other=provider.extra?.outlook2;
++            if(other) addSource(other.name,other.state,other.last_success,provider.outlook_running,'outlook2');
++            if (provider.pending_check) div.append('Synchronisation en attente ou conflit non localisé. Réservations suspendues pour cet agenda.');
              status.appendChild(div);
          });
          if (!providers.length) status.textContent = layerLabel('Aucun organisateur dans ce filtre.', 'No organizer in this filter.');
@@ -2768,7 +2827,7 @@
          return {title, start: moment(start).toDate(), end: moment(end).toDate(), allDay: false,
              color, textColor: '#ffffff', editable: false, startEditable: false, durationEditable: false,
              classNames: ['fc-calendar-external', 'fc-layer-' + source], data: {name: title, notes: providerName || ''},
-@@ -140,7 +146,7 @@
+@@ -140,7 +165,7 @@
              // A linked local appointment is shown as a read-only Baikal mirror
              // only if the journal records its known common revision.
              localRows.filter(row => row.baikal_mirror).forEach(row => {
@@ -2777,7 +2836,7 @@
                      row.start_datetime, row.end_datetime, [row.provider?.first_name, row.provider?.last_name].filter(Boolean).join(' ')));
              });
          }
-@@ -149,21 +155,89 @@
+@@ -149,21 +174,89 @@
          if (visible.easyappointments) {
              events = events.concat(createUnavailabilityEvents(localRestrictions));
              events = events.concat(createBlockedPeriodEvents(response.blocked_periods));
@@ -2872,7 +2931,7 @@
                  (row.source_label || 'Outlook') + ' · ' + layerLabel('Occupé', 'Busy'), row.start_datetime, row.end_datetime, [row.provider_name, row.timezone].filter(Boolean).join(' · '))));
          }
          fullCalendar.addEventSource(events);
-@@ -172,10 +246,10 @@
+@@ -172,10 +265,10 @@
  
      // Helper Functions
  
@@ -2885,7 +2944,7 @@
          all: {slotMinTime: '00:00', slotMaxTime: '24:00', slotDuration: '01:00', slotLabelInterval:'01:00'},
          detail: {slotMinTime: '00:00', slotMaxTime: '24:00', slotDuration: '00:15', slotLabelInterval:'01:00'},
      };
-@@ -188,8 +262,13 @@
+@@ -188,8 +281,13 @@
      function fitScale() {
          if (!scaleInput || !fullCalendar) return;
          $calendar.attr('data-scale', scaleInput.value);
@@ -2901,7 +2960,7 @@
          fullCalendar.updateSize();
      }
  
-@@ -197,7 +276,7 @@
+@@ -197,7 +295,7 @@
          if (!scaleInput) return;
          let saved;
          try { saved = localStorage.getItem(scaleKey); } catch {}
@@ -2910,7 +2969,7 @@
          $calendar.attr('data-scale', scaleInput.value);
          scaleInput.addEventListener('change', () => {
              const mode = scaleInput.value;
-@@ -208,7 +287,7 @@
+@@ -208,7 +306,7 @@
              });
              requestAnimationFrame(() => {
                  fitScale();
@@ -2919,7 +2978,7 @@
              });
          });
          let handle;
-@@ -835,6 +914,18 @@
+@@ -835,6 +933,18 @@
       * @param {Object} info - FullCalendar click info.
       */
      function onDateClick(info) {
@@ -2938,7 +2997,7 @@
          if (info.allDay) {
              fullCalendar.changeView('timeGridDay');
              fullCalendar.gotoDate(info.date);
-@@ -946,7 +1037,10 @@
+@@ -946,7 +1056,10 @@
       * Handle calendar dates change (view render).
       */
      function onDatesSet() {
@@ -2950,7 +3009,7 @@
          if (!$selectFilterItem.val()) return;
  
          refreshCalendarAppointments(
-@@ -1022,11 +1116,11 @@
+@@ -1022,11 +1135,11 @@
  
              const prefix = Number(appointment.owavi_local_restore) ? layerLabel('Restauré · local · ', 'Restored · local · ') : '';
              const organisation = appointment.owavi_organisation ? ' · ' + appointment.owavi_organisation : '';
@@ -2964,7 +3023,7 @@
                  classNames: ['fc-layer-easyappointments'].concat(showBaikal && appointment.baikal_mirror ? ['fc-layer-mirror'] : []),
                  start: moment(appointment.start_datetime).toDate(),
                  end: moment(appointment.end_datetime).toDate(),
-@@ -1053,7 +1147,7 @@
+@@ -1053,7 +1166,7 @@
              }
  
              return {
@@ -2973,7 +3032,7 @@
                  start: moment(unavailability.start_datetime).toDate(),
                  end: moment(unavailability.end_datetime).toDate(),
                  allDay: false,
-@@ -1076,7 +1170,7 @@
+@@ -1076,7 +1189,7 @@
          if (!blockedPeriods) return [];
  
          return blockedPeriods.map((blockedPeriod) => ({
@@ -2982,7 +3041,7 @@
              start: moment(blockedPeriod.start_datetime).toDate(),
              end: moment(blockedPeriod.end_datetime).toDate(),
              allDay: true,
-@@ -1334,7 +1428,7 @@
+@@ -1334,7 +1447,7 @@
          // Filter change
          $selectFilterItem.on('change', () => {
              const providerId = $selectFilterItem.val();
@@ -2991,7 +3050,7 @@
  
              if (provider?.timezone) {
                  $('.provider-timezone').text(vars('timezones')[provider.timezone]);
-@@ -1342,7 +1436,9 @@
+@@ -1342,7 +1455,9 @@
  
              $('#insert-working-plan-exception').toggle(isProviderFilter());
              $reloadAppointments.trigger('click');
@@ -3002,7 +3061,7 @@
          });
      }
  
-@@ -1365,7 +1461,7 @@
+@@ -1365,7 +1480,7 @@
                  columnFormat = 'ddd M/D';
                  break;
              default:
@@ -3011,7 +3070,7 @@
          }
          switch (vars('time_format')) {
              case 'military':
-@@ -1377,7 +1473,7 @@
+@@ -1377,7 +1492,7 @@
                  slotTimeFormat = 'h a';
                  break;
              default:
@@ -3020,7 +3079,7 @@
          }
  
          return {columnFormat, timeFormat, slotTimeFormat};
-@@ -1426,22 +1522,27 @@
+@@ -1426,22 +1541,27 @@
      function initialize() {
          const {columnFormat, timeFormat, slotTimeFormat} = getFormatSettings();
          prepareScale();
@@ -3051,7 +3110,7 @@
              eventTimeFormat: timeFormat,
              eventTextColor: '#333',
              eventColor: EVENT_COLORS.default,
-@@ -1454,7 +1555,7 @@
+@@ -1454,7 +1574,7 @@
              headerToolbar: {
                  left: 'prev,next today',
                  center: 'title',
@@ -3060,7 +3119,7 @@
              },
              buttonText: {
                  today: lang('today'),
-@@ -1472,6 +1573,7 @@
+@@ -1472,6 +1592,7 @@
          });
  
          fullCalendar.render();
@@ -3068,7 +3127,7 @@
  
          $calendar.data('fullCalendar', fullCalendar);
  
-@@ -1489,14 +1591,15 @@
+@@ -1489,14 +1610,15 @@
  
          addEventListeners();
  
