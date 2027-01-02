@@ -2663,7 +2663,7 @@
                          <div><button class="btn btn-outline-danger"><?= $t('Déconnecter', 'Disconnect') ?></button></div>
 --- /dev/null
 +++ b/assets/css/rdv32.css
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,132 @@
 +/* Production 32. Keep input hit areas and tab order intact. */
 +:is(#filter-providers,#filter-admins,#filter-secretaries)>form{display:none!important}
 +.backend-page{--rdv-border:var(--bs-border-color,#dce5ef);font-size:.91rem;line-height:1.42}
@@ -2794,6 +2794,8 @@
 +#calendar .fc-event.fc-layer-baikal,#calendar .fc-event.fc-layer-dav2,#calendar .fc-event.fc-layer-outlook,#calendar .fc-event.fc-layer-outlook2{border-left:3px solid rgba(0,0,0,.25);border-radius:4px}
 +#calendar .fc-daygrid-day-frame,#calendar .fc-timegrid-slot-lane{cursor:pointer}
 +#calendar .fc-event-time{font-variant-numeric:tabular-nums;font-weight:650}
++
++#calendar .fc-bg-event.fc-unavailability:not(.fc-custom){pointer-events:none!important}
 --- a/assets/js/components/appointments_modal.js
 +++ b/assets/js/components/appointments_modal.js
 @@ -224,7 +224,71 @@
@@ -3481,7 +3483,16 @@
              .forEach(el => resize.observe(el));
      }
  
-@@ -835,10 +934,16 @@
+@@ -518,6 +617,8 @@
+      * @param {Object} info - FullCalendar event info.
+      */
+     function onEventClick(info) {
++        // Shading for working hours and breaks is not an editable event.
++        if (info.event.display==='background' && !info.event.extendedProps.data) return;
+         const $target = $(info.el);
+         closePopover();
+ 
+@@ -835,10 +936,16 @@
       * @param {Object} info - FullCalendar click info.
       */
      function onDateClick(info) {
@@ -3502,7 +3513,7 @@
      }
  
      /**
-@@ -946,7 +1051,10 @@
+@@ -946,7 +1053,10 @@
       * Handle calendar dates change (view render).
       */
      function onDatesSet() {
@@ -3514,7 +3525,7 @@
          if (!$selectFilterItem.val()) return;
  
          refreshCalendarAppointments(
-@@ -1022,11 +1130,11 @@
+@@ -1022,11 +1132,11 @@
  
              const prefix = Number(appointment.owavi_local_restore) ? layerLabel('Restauré · local · ', 'Restored · local · ') : '';
              const organisation = appointment.owavi_organisation ? ' · ' + appointment.owavi_organisation : '';
@@ -3528,7 +3539,7 @@
                  classNames: ['fc-layer-easyappointments'].concat(showBaikal && appointment.baikal_mirror ? ['fc-layer-mirror'] : []),
                  start: moment(appointment.start_datetime).toDate(),
                  end: moment(appointment.end_datetime).toDate(),
-@@ -1053,7 +1161,7 @@
+@@ -1053,7 +1163,7 @@
              }
  
              return {
@@ -3537,7 +3548,7 @@
                  start: moment(unavailability.start_datetime).toDate(),
                  end: moment(unavailability.end_datetime).toDate(),
                  allDay: false,
-@@ -1076,7 +1184,7 @@
+@@ -1076,7 +1186,7 @@
          if (!blockedPeriods) return [];
  
          return blockedPeriods.map((blockedPeriod) => ({
@@ -3546,7 +3557,7 @@
              start: moment(blockedPeriod.start_datetime).toDate(),
              end: moment(blockedPeriod.end_datetime).toDate(),
              allDay: true,
-@@ -1334,7 +1442,7 @@
+@@ -1334,7 +1444,7 @@
          // Filter change
          $selectFilterItem.on('change', () => {
              const providerId = $selectFilterItem.val();
@@ -3555,7 +3566,7 @@
  
              if (provider?.timezone) {
                  $('.provider-timezone').text(vars('timezones')[provider.timezone]);
-@@ -1342,7 +1450,9 @@
+@@ -1342,7 +1452,9 @@
  
              $('#insert-working-plan-exception').toggle(isProviderFilter());
              $reloadAppointments.trigger('click');
@@ -3566,7 +3577,7 @@
          });
      }
  
-@@ -1365,7 +1475,7 @@
+@@ -1365,7 +1477,7 @@
                  columnFormat = 'ddd M/D';
                  break;
              default:
@@ -3575,7 +3586,7 @@
          }
          switch (vars('time_format')) {
              case 'military':
-@@ -1377,7 +1487,7 @@
+@@ -1377,7 +1489,7 @@
                  slotTimeFormat = 'h a';
                  break;
              default:
@@ -3584,7 +3595,7 @@
          }
  
          return {columnFormat, timeFormat, slotTimeFormat};
-@@ -1426,35 +1536,42 @@
+@@ -1426,35 +1538,42 @@
      function initialize() {
          const {columnFormat, timeFormat, slotTimeFormat} = getFormatSettings();
          prepareScale();
@@ -3631,7 +3642,7 @@
              },
              buttonText: {
                  today: lang('today'),
-@@ -1472,6 +1589,7 @@
+@@ -1472,6 +1591,7 @@
          });
  
          fullCalendar.render();
@@ -3639,7 +3650,7 @@
  
          $calendar.data('fullCalendar', fullCalendar);
  
-@@ -1489,14 +1607,15 @@
+@@ -1489,14 +1609,15 @@
  
          addEventListeners();
  

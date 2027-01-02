@@ -80,12 +80,15 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
    assert.equal(await cell.getAttribute('data-date'),target);
    console.log('TWO_MONTH_BOOKING_OK',w);
    for(const view of ['timeGridWeek','timeGridDay']){
-     await page.click('.fc-'+view+'-button');
+     await Promise.all([page.waitForResponse(r=>r.url().includes('get_calendar_appointments')),page.click('.fc-'+view+'-button')]);
+     await page.waitForSelector('#calendar-layers-status .rdv-source-line');
      await page.waitForSelector('.fc-'+view+'-view');
      const lane=page.locator('.fc-timegrid-slot-lane[data-time="10:00:00"]').first();
+     await lane.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))));
      await lane.scrollIntoViewIfNeeded();
      const rect=await lane.boundingBox();
-     const [hourClick]=await Promise.all([page.waitForResponse(r=>r.url().includes('check_provider_conflict')),page.mouse.click(rect.x+rect.width*.67,rect.y+3)]);
+     const [hourClick]=await Promise.all([page.waitForResponse(r=>r.url().includes('check_provider_conflict')),page.mouse.click(rect.x+rect.width*.67,rect.y+rect.height*.22)]);
      const selected=new URLSearchParams(hourClick.request().postData());
      assert.equal(selected.get('start_datetime').slice(11,16),'10:00');
      assert.equal(selected.get('whole_day'),'0');
