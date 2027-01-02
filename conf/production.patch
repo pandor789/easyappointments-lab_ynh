@@ -444,7 +444,7 @@
                  $outlook,
 --- /dev/null
 +++ b/application/libraries/Busy_origin.php
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,127 @@
 +<?php defined('BASEPATH') or exit('No direct script access allowed');
 +
 +/** Provider-local busy decisions. Never call an event save/delete or send mail here. */
@@ -550,6 +550,8 @@
 +            if ($release && self::enabled($p)) {
 +                $ci->load->library('caldav_sync');
 +                $events=$ci->caldav_sync->get_sync_events($p,$r['start_datetime'],$r['end_datetime']);
++                // Equal times may belong to different UIDs. Prefer an exact match regardless of REPORT order.
++                $occupied=false;
 +                foreach ($events as $event) {
 +                    if ($event['status']==='CANCELLED' || strcasecmp($event['transparency']??'OPAQUE','TRANSPARENT')===0 ||
 +                        $event['start_datetime'] >= $r['end_datetime'] || $event['end_datetime'] <= $r['start_datetime'] ||
@@ -559,8 +561,9 @@
 +                        self::imported($p,$r,$event);
 +                        return 'identified';
 +                    }
-+                    return 'occupied';
++                    $occupied=true;
 +                }
++                if ($occupied) return 'occupied';
 +            }
 +            self::mark($p,$r,$release?'r':null);
 +            return $release?'released':'restored';
@@ -2388,7 +2391,7 @@
                      row.start_datetime, row.end_datetime, [row.provider?.first_name, row.provider?.last_name].filter(Boolean).join(' ')));
              });
          }
-@@ -149,21 +154,83 @@
+@@ -149,21 +154,89 @@
          if (visible.easyappointments) {
              events = events.concat(createUnavailabilityEvents(localRestrictions));
              events = events.concat(createBlockedPeriodEvents(response.blocked_periods));
@@ -2399,8 +2402,12 @@
 -        document.getElementById('calendar-layer-other-label')?.classList.toggle('d-none', unknown.length === 0);
 +        const panel = document.getElementById('rdv-unverified');
 +        const active=unknown.filter(row=>!row.released);
++        const intervalKey=row=>JSON.stringify([row.id_users_provider,row.start_datetime,row.end_datetime]);
++        const counts=new Map();
++        for(const row of active) counts.set(intervalKey(row),(counts.get(intervalKey(row))||0)+1);
 +        panel.hidden = !unknown.length;
 +        panel.querySelector('summary').textContent = (active.length?'Origine à vérifier · '+active.length+' blocage(s)':'Blocages locaux')+
++            (counts.size<active.length?' sur '+counts.size+(counts.size===1?' plage distincte':' plages distinctes'):'')+
 +            (unknown.length>active.length?' · '+(unknown.length-active.length)+' libéré(s)':'');
 +        const notice=document.getElementById('rdv-busy-notice');
 +        const showNotice=(message)=>{notice.textContent=message;notice.hidden=false;};
@@ -2424,6 +2431,8 @@
 +            heading.textContent=when+(who?' · '+who:'');
 +            const detail=document.createElement('div');
 +            detail.textContent='#'+row.id+' · '+row.calendar_source_label+(row.released?' · Libéré':' · Bloquant');
++            const number=counts.get(intervalKey(row))||0;
++            if(!row.released && number>1) detail.textContent+=' · '+number+' blocages à cet horaire';
 +            title.append(heading,detail);
 +            li.append(title);
 +            if(panel.dataset.edit==='1' && row.busy_stamp){
@@ -2477,7 +2486,7 @@
                  (row.source_label || 'Outlook') + ' · ' + layerLabel('Occupé', 'Busy'), row.start_datetime, row.end_datetime, [row.provider_name, row.timezone].filter(Boolean).join(' · '))));
          }
          fullCalendar.addEventSource(events);
-@@ -172,10 +239,10 @@
+@@ -172,10 +245,10 @@
  
      // Helper Functions
  
@@ -2490,7 +2499,7 @@
          all: {slotMinTime: '00:00', slotMaxTime: '24:00', slotDuration: '01:00', slotLabelInterval:'01:00'},
          detail: {slotMinTime: '00:00', slotMaxTime: '24:00', slotDuration: '00:15', slotLabelInterval:'01:00'},
      };
-@@ -188,8 +255,13 @@
+@@ -188,8 +261,13 @@
      function fitScale() {
          if (!scaleInput || !fullCalendar) return;
          $calendar.attr('data-scale', scaleInput.value);
@@ -2506,7 +2515,7 @@
          fullCalendar.updateSize();
      }
  
-@@ -197,7 +269,7 @@
+@@ -197,7 +275,7 @@
          if (!scaleInput) return;
          let saved;
          try { saved = localStorage.getItem(scaleKey); } catch {}
@@ -2515,7 +2524,7 @@
          $calendar.attr('data-scale', scaleInput.value);
          scaleInput.addEventListener('change', () => {
              const mode = scaleInput.value;
-@@ -208,7 +280,7 @@
+@@ -208,7 +286,7 @@
              });
              requestAnimationFrame(() => {
                  fitScale();
@@ -2524,7 +2533,7 @@
              });
          });
          let handle;
-@@ -946,7 +1018,10 @@
+@@ -946,7 +1024,10 @@
       * Handle calendar dates change (view render).
       */
      function onDatesSet() {
@@ -2536,7 +2545,7 @@
          if (!$selectFilterItem.val()) return;
  
          refreshCalendarAppointments(
-@@ -1022,11 +1097,11 @@
+@@ -1022,11 +1103,11 @@
  
              const prefix = Number(appointment.owavi_local_restore) ? layerLabel('Restauré · local · ', 'Restored · local · ') : '';
              const organisation = appointment.owavi_organisation ? ' · ' + appointment.owavi_organisation : '';
@@ -2550,7 +2559,7 @@
                  classNames: ['fc-layer-easyappointments'].concat(showBaikal && appointment.baikal_mirror ? ['fc-layer-mirror'] : []),
                  start: moment(appointment.start_datetime).toDate(),
                  end: moment(appointment.end_datetime).toDate(),
-@@ -1053,7 +1128,7 @@
+@@ -1053,7 +1134,7 @@
              }
  
              return {
@@ -2559,7 +2568,7 @@
                  start: moment(unavailability.start_datetime).toDate(),
                  end: moment(unavailability.end_datetime).toDate(),
                  allDay: false,
-@@ -1076,7 +1151,7 @@
+@@ -1076,7 +1157,7 @@
          if (!blockedPeriods) return [];
  
          return blockedPeriods.map((blockedPeriod) => ({
@@ -2568,7 +2577,7 @@
              start: moment(blockedPeriod.start_datetime).toDate(),
              end: moment(blockedPeriod.end_datetime).toDate(),
              allDay: true,
-@@ -1334,7 +1409,7 @@
+@@ -1334,7 +1415,7 @@
          // Filter change
          $selectFilterItem.on('change', () => {
              const providerId = $selectFilterItem.val();
@@ -2577,7 +2586,7 @@
  
              if (provider?.timezone) {
                  $('.provider-timezone').text(vars('timezones')[provider.timezone]);
-@@ -1342,7 +1417,9 @@
+@@ -1342,7 +1423,9 @@
  
              $('#insert-working-plan-exception').toggle(isProviderFilter());
              $reloadAppointments.trigger('click');
@@ -2588,7 +2597,7 @@
          });
      }
  
-@@ -1365,7 +1442,7 @@
+@@ -1365,7 +1448,7 @@
                  columnFormat = 'ddd M/D';
                  break;
              default:
@@ -2597,7 +2606,7 @@
          }
          switch (vars('time_format')) {
              case 'military':
-@@ -1377,7 +1454,7 @@
+@@ -1377,7 +1460,7 @@
                  slotTimeFormat = 'h a';
                  break;
              default:
@@ -2606,7 +2615,7 @@
          }
  
          return {columnFormat, timeFormat, slotTimeFormat};
-@@ -1426,22 +1503,27 @@
+@@ -1426,22 +1509,27 @@
      function initialize() {
          const {columnFormat, timeFormat, slotTimeFormat} = getFormatSettings();
          prepareScale();
@@ -2637,7 +2646,7 @@
              eventTimeFormat: timeFormat,
              eventTextColor: '#333',
              eventColor: EVENT_COLORS.default,
-@@ -1454,7 +1536,7 @@
+@@ -1454,7 +1542,7 @@
              headerToolbar: {
                  left: 'prev,next today',
                  center: 'title',
@@ -2646,7 +2655,7 @@
              },
              buttonText: {
                  today: lang('today'),
-@@ -1472,6 +1554,7 @@
+@@ -1472,6 +1560,7 @@
          });
  
          fullCalendar.render();
@@ -2654,7 +2663,7 @@
  
          $calendar.data('fullCalendar', fullCalendar);
  
-@@ -1489,14 +1572,15 @@
+@@ -1489,14 +1578,15 @@
  
          addEventListeners();
  

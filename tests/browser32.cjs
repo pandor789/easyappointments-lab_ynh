@@ -1,7 +1,8 @@
 const {chromium}=require('playwright-core'), assert=require('node:assert/strict');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME,headless:true});
- const page=await browser.newPage({viewport:{width:1440,height:910}});
+ const context=await browser.newContext({viewport:{width:1440,height:910}});
+ const page=await context.newPage();
  const errors=[];
  page.setDefaultTimeout(7500);
  page.on('pageerror',e=>{errors.push(e.message);console.log(String(e.stack).slice(0,320))});
