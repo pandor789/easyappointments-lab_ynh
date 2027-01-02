@@ -4,6 +4,70 @@ try {
 assert(is_cli());
 $provider=$this->providers_model->get()[0];
 $id=(int)$provider['id'];
+if (getenv('EA_BOOKING_FIXTURE')==='1') {
+    if (!is_cli() || getenv('GITHUB_ACTIONS')!=='true' || Config::DB_HOST!=='127.0.0.1' || Config::DB_PASSWORD!=='fake-password-ci-only') throw new RuntimeException('Invalid fixture');
+    require_once APPPATH.'libraries/Booking_commit.php';
+    $this->load->model(['appointments_model','consents_model']);
+    $db=$this->db;
+    $a=$db->get_where('appointments',['notes'=>'CI concurrent'])->row_array();
+    assert($a && $a['id_users_provider']==$id);
+    $tz=$provider['timezone'];
+    $start=new DateTimeImmutable($a['start_datetime'],new DateTimeZone($tz));
+    $client=(int)$a['id_users_customer'];
+    $slot=static function(int $offset,int $duration,string $zone) use ($start):array {
+        $at=$start->modify("$offset minutes")->setTimezone(new DateTimeZone($zone));
+        return ['start_datetime'=>$at->format('Y-m-d H:i:s'),'end_datetime'=>$at->modify("+$duration minutes")->format('Y-m-d H:i:s')];
+    };
+    foreach ([$tz,'America/New_York','Asia/Tokyo'] as $zone) {
+        foreach ([[-15,30,true],[15,30,true],[-20,75,true],[5,10,true],[30,30,false],[-30,30,false]] as [$offset,$duration,$expected])
+            assert(Booking_commit::customerBusy($client,$slot($offset,$duration,$zone),$zone)===$expected);
+        assert(!Booking_commit::customerBusy($client,['id'=>$a['id']]+$slot(0,30,$zone),$zone));
+    }
+    $person=['first_name'=>'Synthetic','last_name'=>'Rollback','email'=>'rollback@example.org','phone_number'=>'0102030405',
+        'city'=>'Bordeaux','address'=>'Test','zip_code'=>'33000','timezone'=>$tz];
+    $invalid=$slot(80,30,$tz)+['id_users_provider'=>$id,'id_services'=>$a['id_services'],'color'=>'bad-color','notes'=>'Test'];
+    $before=$db->count_all('users');
+    $terms=setting('display_terms_and_conditions');
+    setting(['display_terms_and_conditions'=>'1']);
+    $consents=$db->count_all('consents');
+    try {
+        Booking_commit::reserve($invalid,false,fn()=>$id,$person,array_intersect_key($person,array_flip(['first_name','last_name','email']))+['ip'=>'127.0.0.1']);
+        assert(false);
+    } catch (InvalidArgumentException $e) { assert(str_contains($e->getMessage(),'color')); }
+    assert($db->count_all('users')===$before && !$this->customers_model->exists($person));
+    assert($db->count_all('consents')===$consents);
+    setting(['display_terms_and_conditions'=>$terms]);
+    fwrite(STDERR,"CUSTOMER_OVERLAP_ZONES_AND_ATOMIC_ROLLBACK_OK\n");
+    $db->trans_begin();
+    $key=['appointment_id'=>$a['id']];
+    $table='appointment_notification_outbox';
+    $job=fn()=>$db->get_where($table,$key)->row_array();
+    $n=0;
+    $send=function()use($db,$table,$key,&$n,$job) {
+        ++$n;
+        $lock='ea-caldav-'.substr(hash('sha256',$db->database.':'.$db->dbprefix),0,40);
+        assert((int)$db->query('SELECT IS_FREE_LOCK(?) AS ok',[$lock])->row()->ok===1);
+        assert($job()['state']==='sending');
+        $db->update($table,['revision'=>str_repeat('c',64),'state'=>'waiting'],$key);
+        return true;
+    };
+    $t=time();
+    Appointment_notification_outbox::process($t,$send);
+    assert($job()['state']==='verified' && $n===0);
+    Appointment_notification_outbox::process($t+32,$send);
+    assert($n===1 && $job()['state']==='waiting' && $job()['revision']===str_repeat('c',64));
+    $db->update($table,['revision'=>Caldav_journal::localHash($a),'state'=>'verified','verified_at'=>gmdate('Y-m-d H:i:s',$t)],$key);
+    Appointment_notification_outbox::process($t+33,static fn()=>false);
+    assert($job()['state']==='uncertain');
+    Appointment_notification_outbox::process($t+78,$send);
+    assert($n===1);
+    $db->update($table,['state'=>'verified'],$key);
+    Appointment_notification_outbox::process($t+80,static fn()=>true);
+    assert($job()['state']==='sent');
+    $db->trans_rollback();
+    fwrite(STDERR,"SMTP_UNLOCKED_NEW_REVISION_AND_NO_REPLAY_OK\n");
+    return;
+}
 if (getenv('EA_SMS_FIXTURE')==='1') {
     if (!is_cli() || getenv('GITHUB_ACTIONS')!=='true' || Config::DB_HOST!=='127.0.0.1' || Config::DB_PASSWORD!=='fake-password-ci-only') throw new RuntimeException('Invalid fixture');
     require_once APPPATH.'libraries/Free_sms.php';
@@ -73,11 +137,24 @@ if (getenv('EA_SMS_FIXTURE')==='1') {
     Free_sms::process($due+14400,static fn()=>0);
     $run($due+14410);
     $run($due+14400+2700+301);
-    assert(count($sent)===3 && Free_sms::status($id)['attempts'][0]['result']==='unknown');
+    $history=Free_sms::status($id)['attempts'];
+    assert(count($sent)===3 && $history[0]['result']==='late' && $history[1]['result']==='unknown');
+    $trigger=$due+14400+3600;
+    assert(Free_sms::retry($id,(int)$a['id'],$trigger,60,$mock,$trigger-300)==='accepted');
+    assert(Free_sms::retry($id,(int)$a['id'],$trigger,60,$mock,$trigger-240)==='stale');
+    assert(count($sent)===4);
+    $this->db->update('appointments',['start_datetime'=>$time->modify('+6 hours')->format('Y-m-d H:i:s')],$where);
+    assert(Free_sms::retry($id,(int)$a['id'],$trigger,15,$mock,$trigger-240)==='stale');
+    $run($due+21600+720);
+    assert(count($sent)===5);
+    $this->db->update('appointments',['start_datetime'=>$time->modify('+8 hours')->format('Y-m-d H:i:s')],$where);
+    $run($due+28800+2700);
+    assert(count($sent)===6 && in_array('replaced',array_column(Free_sms::status($id)['attempts'],'result'),true));
+    fwrite(STDERR,"SMS_FREE_BOUNDED_CATCHUP_MANUAL_RETRY_OK\n");
     assert(Free_sms::result(403)==='denied' && Free_sms::result(402)==='quota');
     $this->db->delete('appointments',$where);
     $run($due+14400+2700);
-    assert(count($sent)===3);
+    assert(count($sent)===6);
     Free_sms::forget($id);
     assert(!Free_sms::status($id));
     $this->db->trans_rollback();

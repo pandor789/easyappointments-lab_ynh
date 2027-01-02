@@ -108,6 +108,22 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
     await page.setViewportSize({width,height:840});
     assert(await page.locator('#sms-settings').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   }
+  await page.goto(base+'integrations');
+  const sms=page.locator('#free-sms-integration');
+  assert.match(await sms.innerText(),/Configuré/);
+  assert.match(await sms.innerText(),/Rappels désactivés/);
+  await sms.locator('a').click();
+  assert.match(await page.innerText('#sms-settings'),/••••••78/);
+  await page.check('[name=enabled]');
+  await page.click('#sms-settings button');
+  await page.waitForSelector('#rdv-sms [role=status]:has-text("enregistrés")');
+  await page.reload();
+  assert(await page.isChecked('[name=enabled]'));
+  assert.equal(await page.inputValue('[name=second_delay]'),'15');
+  await page.goto(base+'integrations');
+  assert.match(await sms.innerText(),/Rappels activés|Notifications en pause/);
+  await sms.locator('a').click();
+  console.log('FREE_MOBILE_CONFIGURED_DISABLED_ENABLED_OK');
   await page.click('#rdv-sms details summary');
   await page.check('#rdv-sms [name=confirm]');
   await page.click('#rdv-sms details button');

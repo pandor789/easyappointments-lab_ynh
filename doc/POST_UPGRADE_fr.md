@@ -1,3 +1,11 @@
+## Version 41 · Réservations et rappels
+
+La migration 084 ajoute la date et le résultat d’une éventuelle relance à chaque entrée du journal SMS. Les identifiants, les délais et l’état des rappels sont conservés. Une ligne enregistrée apparaît « Configuré » même si ses rappels sont désactivés. Les champs d’accès restent vides à l’écran. Un test accepté par Free ne déclenche pas l’activation automatique.
+
+Le gestionnaire recontrôle la version Baïkal des rendez-vous synchronisés avant les rappels. La tolérance de retard représente un quart du délai, avec un minimum de 5 et un maximum de 30 minutes. Le rappel suivant remplace un premier rappel devenu obsolète. Aucun envoi automatique après le début du rendez-vous. Les échéances manquées dans les 24 dernières heures peuvent apparaître dans les 15 dernières entrées du journal. Un rappel manqué ou non confirmé peut être relancé une fois après confirmation, sur la ligne enregistrée et pour un rendez-vous à venir encore valide. Vérifiez la réception avant toute relance.
+
+La réservation publique enregistre ensemble les coordonnées, le consentement éventuel et le rendez-vous. Le contrôle par client compare les horaires réels des organisateurs. Les tâches automatiques de courriel libèrent le verrou de l’agenda pendant les lectures réseau de contrôle et la transmission SMTP. Un envoi interrompu reste à vérifier et ne sera pas rejoué sans décision explicite.
+
 ## Version 40 · Contacts et rappels Free Mobile
 
 **Fiche Client.vcf** — Les courriels de création, de modification et de renvoi destinés à l’organisateur incluent une vCard 4.0, même si l’invitation ICS est omise pour éviter une seconde copie Baïkal. La fiche comporte le nom, les coordonnées disponibles, l’organisation renseignée à la réservation et la catégorie Client. Elle ne contient ni notes ni lien de gestion. Enregistrez la pièce jointe dans votre carnet CardDAV Baïkal depuis votre logiciel de contacts. Le rapprochement des doublons et l’affichage des catégories dépendent du logiciel. Aucun accès en écriture à votre carnet n’est demandé.
