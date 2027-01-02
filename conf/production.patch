@@ -2692,7 +2692,7 @@
 +#rdv-custom-fields .fields-row{margin:.65rem 0 0!important;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:.65rem}
 +#rdv-custom-fields .fields-row>div{padding:.68rem;width:100%;min-width:0;background:var(--bs-tertiary-bg);border-radius:.5rem}
 +#rdv-custom-fields .form-group{margin:0!important}
-+#calendar-page #calendar[data-scale=day] :is(.fc-timegrid-slots tr,.fc-timegrid-slot){height:var(--rdv-slot,16px)!important}
++#calendar-page #calendar[data-scale=day] :is(.fc-timegrid-slots tr,.fc-timegrid-slot){height:clamp(13px,1.68vh,23px)!important}
 +#calendar-page #calendar .fc-toolbar{flex-wrap:wrap;gap:.45rem}
 +#calendar-page #calendar .fc-toolbar-title{font-size:1.08rem;line-height:1.3}
 +#calendar-page #calendar .fc-multimonth{overflow-y:auto}
@@ -3440,23 +3440,18 @@
          all: {slotMinTime: '00:00', slotMaxTime: '24:00', slotDuration: '01:00', slotLabelInterval:'01:00'},
          detail: {slotMinTime: '00:00', slotMaxTime: '24:00', slotDuration: '00:15', slotLabelInterval:'01:00'},
      };
-@@ -188,8 +282,13 @@
+@@ -188,8 +282,8 @@
      function fitScale() {
          if (!scaleInput || !fullCalendar) return;
          $calendar.attr('data-scale', scaleInput.value);
 -        // FullCalendar's own expandRows logic sizes the table and computes event
 -        // geometry in one render pass. Never resize individual slats afterwards.
-+        const body = $calendar[0].querySelector('.fc-timegrid-body');
-+        const scroller = body?.closest('.fc-scroller');
-+        if (scroller?.clientHeight && scaleInput.value==='day') {
-+            const height = Math.max(12, Math.floor(scroller.clientHeight / 36));
-+            $calendar[0].style.setProperty('--rdv-slot',height+'px');
-+        }
-+        // Recompute event positions after changing the visible scale.
++        // Row height is defined before FullCalendar measures the grid. Changing it
++        // after mount desynchronizes hit testing, event placement and labels.
          fullCalendar.updateSize();
      }
  
-@@ -197,7 +296,7 @@
+@@ -197,7 +291,7 @@
          if (!scaleInput) return;
          let saved;
          try { saved = localStorage.getItem(scaleKey); } catch {}
@@ -3465,7 +3460,7 @@
          $calendar.attr('data-scale', scaleInput.value);
          scaleInput.addEventListener('change', () => {
              const mode = scaleInput.value;
-@@ -208,7 +307,7 @@
+@@ -208,7 +302,7 @@
              });
              requestAnimationFrame(() => {
                  fitScale();
@@ -3474,7 +3469,7 @@
              });
          });
          let handle;
-@@ -216,7 +315,7 @@
+@@ -216,7 +310,7 @@
              cancelAnimationFrame(handle);
              handle = requestAnimationFrame(() => { if (fullCalendar) onWindowResize(); });
          });
@@ -3483,7 +3478,7 @@
              .forEach(el => resize.observe(el));
      }
  
-@@ -518,6 +617,8 @@
+@@ -518,6 +612,8 @@
       * @param {Object} info - FullCalendar event info.
       */
      function onEventClick(info) {
@@ -3492,7 +3487,7 @@
          const $target = $(info.el);
          closePopover();
  
-@@ -835,10 +936,16 @@
+@@ -835,10 +931,16 @@
       * @param {Object} info - FullCalendar click info.
       */
      function onDateClick(info) {
@@ -3513,7 +3508,7 @@
      }
  
      /**
-@@ -946,7 +1053,10 @@
+@@ -946,7 +1048,10 @@
       * Handle calendar dates change (view render).
       */
      function onDatesSet() {
@@ -3525,7 +3520,7 @@
          if (!$selectFilterItem.val()) return;
  
          refreshCalendarAppointments(
-@@ -1022,11 +1132,11 @@
+@@ -1022,11 +1127,11 @@
  
              const prefix = Number(appointment.owavi_local_restore) ? layerLabel('Restauré · local · ', 'Restored · local · ') : '';
              const organisation = appointment.owavi_organisation ? ' · ' + appointment.owavi_organisation : '';
@@ -3539,7 +3534,7 @@
                  classNames: ['fc-layer-easyappointments'].concat(showBaikal && appointment.baikal_mirror ? ['fc-layer-mirror'] : []),
                  start: moment(appointment.start_datetime).toDate(),
                  end: moment(appointment.end_datetime).toDate(),
-@@ -1053,7 +1163,7 @@
+@@ -1053,7 +1158,7 @@
              }
  
              return {
@@ -3548,7 +3543,7 @@
                  start: moment(unavailability.start_datetime).toDate(),
                  end: moment(unavailability.end_datetime).toDate(),
                  allDay: false,
-@@ -1076,7 +1186,7 @@
+@@ -1076,7 +1181,7 @@
          if (!blockedPeriods) return [];
  
          return blockedPeriods.map((blockedPeriod) => ({
@@ -3557,7 +3552,7 @@
              start: moment(blockedPeriod.start_datetime).toDate(),
              end: moment(blockedPeriod.end_datetime).toDate(),
              allDay: true,
-@@ -1334,7 +1444,7 @@
+@@ -1334,7 +1439,7 @@
          // Filter change
          $selectFilterItem.on('change', () => {
              const providerId = $selectFilterItem.val();
@@ -3566,7 +3561,7 @@
  
              if (provider?.timezone) {
                  $('.provider-timezone').text(vars('timezones')[provider.timezone]);
-@@ -1342,7 +1452,9 @@
+@@ -1342,7 +1447,9 @@
  
              $('#insert-working-plan-exception').toggle(isProviderFilter());
              $reloadAppointments.trigger('click');
@@ -3577,7 +3572,7 @@
          });
      }
  
-@@ -1365,7 +1477,7 @@
+@@ -1365,7 +1472,7 @@
                  columnFormat = 'ddd M/D';
                  break;
              default:
@@ -3586,7 +3581,7 @@
          }
          switch (vars('time_format')) {
              case 'military':
-@@ -1377,7 +1489,7 @@
+@@ -1377,7 +1484,7 @@
                  slotTimeFormat = 'h a';
                  break;
              default:
@@ -3595,7 +3590,7 @@
          }
  
          return {columnFormat, timeFormat, slotTimeFormat};
-@@ -1426,35 +1538,42 @@
+@@ -1426,35 +1533,42 @@
      function initialize() {
          const {columnFormat, timeFormat, slotTimeFormat} = getFormatSettings();
          prepareScale();
@@ -3642,7 +3637,7 @@
              },
              buttonText: {
                  today: lang('today'),
-@@ -1472,6 +1591,7 @@
+@@ -1472,6 +1586,7 @@
          });
  
          fullCalendar.render();
@@ -3650,7 +3645,7 @@
  
          $calendar.data('fullCalendar', fullCalendar);
  
-@@ -1489,14 +1609,15 @@
+@@ -1489,14 +1604,15 @@
  
          addEventListeners();
  

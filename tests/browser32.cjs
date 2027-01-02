@@ -93,6 +93,7 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
      console.log('GRID_HIT',view,w,await page.evaluate(r=>document.elementFromPoint(r.x+r.width*.67,r.y+r.height*.22)?.className,rect));
      const [hourClick]=await Promise.all([page.waitForResponse(r=>r.url().includes('check_provider_conflict')),page.mouse.click(rect.x+rect.width*.67,rect.y+rect.height*.22)]);
      const selected=new URLSearchParams(hourClick.request().postData());
+     console.log('CLICK_TIME',view,w,selected.get('start_datetime'),rect.height);
      assert.equal(selected.get('start_datetime').slice(11,16),'10:00');
      assert.equal(selected.get('whole_day'),'0');
      await page.waitForSelector('#appointments-modal.show[data-ready=yes]');
