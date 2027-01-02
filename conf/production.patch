@@ -116,13 +116,13 @@
  $config['version'] = '1.6.1'; // This must be changed manually.
  
 -$config['lab_version'] = $config['version'] . '~ynh31';
-+$config['lab_version'] = $config['version'] . '~ynh42';
++$config['lab_version'] = $config['version'] . '~ynh43';
  
  $config['url'] = Config::BASE_URL;
  
 --- /dev/null
 +++ b/application/controllers/Baikal_readonly.php
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,88 @@
 +<?php defined('BASEPATH') or exit('No direct script access allowed');
 +
 +require_once APPPATH.'libraries/Caldav_journal.php';
@@ -130,6 +130,8 @@
 +require_once APPPATH.'libraries/Rdv_operations.php';
 +
 +/** Secondary Baikal collection. No write operation on the remote calendar. */
++require_once APPPATH.'libraries/Rdv_rule_editor.php';
++
 +class Baikal_readonly extends EA_Controller
 +{
 +    public function __construct()
@@ -163,11 +165,13 @@
 +        }
 +        $id=(int)request('provider_id',0) ?: (int)array_key_first($names);
 +        if ($id && !isset($names[$id])) show_error('Forbidden',403);
-+        $info=$id ? Dav_secondary::status($this->organizer($id)) : ['enabled'=>false];
++        $chosen=$id ? $this->organizer($id) : null;
++        $info=$chosen ? Dav_secondary::status($chosen) : ['enabled'=>false];
 +        $user=session('user_id');
 +        html_vars(['page_title'=>'Baïkal · CalDAV','active_menu'=>PRIV_SYSTEM_SETTINGS,
 +            'user_display_name'=>$this->accounts->get_user_display_name($user),
 +            'privileges'=>$this->roles_model->get_permissions_by_slug(session('role_slug')),
++            'rule_editor'=>$chosen ? Rdv_rule_editor::module($chosen,'dav2',$info) : null,
 +            'dav_names'=>$names,'dav_id'=>$id,'dav_status'=>$info,'dav_running'=>!empty(Rdv_operations::row()['sync']),
 +            'dav_feedback'=>$this->session->flashdata('dav_feedback')]);
 +        script_vars(['user_id'=>$user,'role_slug'=>session('role_slug')]);
@@ -347,7 +351,33 @@
      }
 --- a/application/controllers/Caldav_settings.php
 +++ b/application/controllers/Caldav_settings.php
-@@ -221,7 +221,12 @@
+@@ -24,6 +24,8 @@
+ require_once APPPATH . 'libraries/Calendar_subscription.php';
+ require_once APPPATH . 'libraries/Calendar_identity.php';
+ 
++require_once APPPATH.'libraries/Rdv_rule_editor.php';
++
+ class Caldav_settings extends EA_Controller
+ {
+     public function __construct()
+@@ -54,6 +56,8 @@
+             $selected = $providers[0]['id'] ?? 0;
+         }
+ 
++        $this->output->set_header('Cache-Control: no-store, private');
++        $chosen=$selected ? $this->providers_model->find($selected) : null;
+         $user_id = session('user_id');
+         $role_slug = session('role_slug');
+ 
+@@ -62,6 +66,7 @@
+             'active_menu' => PRIV_SYSTEM_SETTINGS,
+             'user_display_name' => $this->accounts->get_user_display_name($user_id),
+             'privileges' => $this->roles_model->get_permissions_by_slug($role_slug),
++            'rule_editor'=>$chosen ? Rdv_rule_editor::module($chosen,'main',['enabled'=>!empty($chosen['settings']['caldav_sync'])]) : null,
+             'baikal_providers' => $providers,
+             'baikal_selected_provider' => $selected,
+             'baikal_allowed_hosts' => setting('caldav_allowed_hosts', ''),
+@@ -221,7 +226,12 @@
                  }
              }
  
@@ -562,9 +592,11 @@
      private function check_event_permissions(int $provider_id): void
 --- /dev/null
 +++ b/application/controllers/Calendar_health.php
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,95 @@
 +<?php defined('BASEPATH') or exit('No direct script access allowed');
 +require_once APPPATH.'libraries/Rdv_health.php';
++
++require_once APPPATH.'libraries/Rdv_rule_editor.php';
 +
 +class Calendar_health extends EA_Controller
 +{
@@ -586,16 +618,23 @@
 +        $health=Rdv_health::overview();
 +        foreach ($health['sources'] as &$source) {
 +            $p=$this->providers_model->find($source['id']);
-+            $source['form']=$source['slot']==='main' ? Main_title_rules::form($p) :
-+                Outlook_calendar_store::SOURCES[$source['slot']]::ruleForm($p);
++            $source['form']=Rdv_rule_editor::form($p,$source['slot']);
 +        }
 +        unset($source);
 +        html_vars(['page_title'=>'Santé des calendriers','active_menu'=>PRIV_SYSTEM_SETTINGS,
 +            'user_display_name'=>$this->accounts->get_user_display_name($user),
 +            'privileges'=>$this->roles_model->get_permissions_by_slug(session('role_slug')),
-+            'health'=>$health,'review'=>$this->session->flashdata('rules_review'),'feedback'=>$this->session->flashdata('health_saved')]);
++            'health'=>$health]);
 +        script_vars(['user_id'=>$user,'role_slug'=>session('role_slug')]);
 +        $this->load->view('pages/calendar_health');
++    }
++
++    private function returnToEditor(int $id,string $slot): void
++    {
++        $target=$this->input->post('context')==='module'
++            ? Rdv_rule_editor::path($id,$slot).'#availability-rules'
++            : 'calendar_health#health-'.$id.'-'.$slot;
++        redirect($target,'location',303);
 +    }
 +
 +    public function save(): void
@@ -611,8 +650,9 @@
 +            $store::setMode($provider,$minutes,(string)request('version'));
 +            $code='ok';
 +        } catch(Throwable $e) { $code='changed'; }
-+        $this->session->set_flashdata('health_saved',$code);
-+        redirect('calendar_health','location',303);
++        $slot=(string)request('slot');
++        $this->session->set_flashdata('rdv_mode_result',['key'=>$id.'-'.$slot,'code'=>$code]);
++        $this->returnToEditor($id,$slot);
 +    }
 +
 +    public function keywords(): void
@@ -645,7 +685,7 @@
 +            $result['summary']=Calendar_title_rules::sample($hits,$provider['timezone']);
 +        } catch (Throwable $e) { /* Do not expose private titles or connection details. */ }
 +        $this->session->set_flashdata('rules_review',$result);
-+        redirect('calendar_health#health-'.$key,'location',303);
++        $this->returnToEditor($id,$slot);
 +    }
 +}
 --- a/application/controllers/Console.php
@@ -812,8 +852,12 @@
              'user_display_name' => $this->accounts->get_user_display_name($user_id),
 --- a/application/controllers/Outlook_settings.php
 +++ b/application/controllers/Outlook_settings.php
-@@ -4,12 +4,21 @@
+@@ -2,14 +2,25 @@
  
+ require_once APPPATH . 'libraries/Caldav_journal.php';
+ 
++require_once APPPATH.'libraries/Rdv_rule_editor.php';
++
  class Outlook_settings extends EA_Controller
  {
 +    private string $slot;
@@ -834,25 +878,27 @@
          $this->output->set_header('Cache-Control: no-store, private');
          $this->output->set_header('Referrer-Policy: no-referrer');
          $this->load->model('providers_model');
-@@ -47,7 +56,7 @@
+@@ -47,15 +58,17 @@
          if ($selected && !in_array($selected, array_column($providers, 'id'), true)) {
              show_error('Forbidden', 403);
          }
 -        $status = $selected ? Outlook_calendar_store::status($this->provider($selected)) : ['enabled' => false, 'fresh' => false];
-+        $status = $selected ? ($this->store)::status($this->provider($selected)) : ['enabled' => false, 'fresh' => false];
++        $chosen=$selected ? $this->provider($selected) : null;
++        $status = $chosen ? ($this->store)::status($chosen) : ['enabled' => false, 'fresh' => false];
          $user = session('user_id');
          html_vars([
              'page_title' => 'Outlook / ICS',
-@@ -55,7 +64,7 @@
+             'active_menu' => PRIV_SYSTEM_SETTINGS,
              'user_display_name' => $this->accounts->get_user_display_name($user),
              'privileges' => $this->roles_model->get_permissions_by_slug(session('role_slug')),
++            'rule_editor'=>$chosen ? Rdv_rule_editor::module($chosen,$this->slot,$status) : null,
              'outlook_providers' => $providers,
 -            'outlook_selected' => $selected,
 +            'outlook_selected' => $selected, 'source_slot'=>$this->slot,
              'outlook_status' => $status,
              'outlook_feedback' => $this->session->flashdata('outlook_feedback'),
          ]);
-@@ -69,13 +78,13 @@
+@@ -69,13 +82,13 @@
              show_error('Method not allowed', 405);
          }
          $provider = $this->provider((int) $this->input->get('provider_id'));
@@ -868,7 +914,7 @@
      }
  
      public function connect(): void
-@@ -91,7 +100,8 @@
+@@ -91,7 +104,8 @@
              if (!is_string($url)) {
                  throw new InvalidArgumentException('Missing Outlook link.');
              }
@@ -878,7 +924,7 @@
              $this->feedback($id, 'connected');
          } catch (Throwable $e) {
              // No original exception or request content (including ICS URL).
-@@ -105,7 +115,7 @@
+@@ -105,7 +119,7 @@
          $id = (int) $this->input->post('provider_id');
          $provider = $this->provider($id);
          try {
@@ -887,7 +933,7 @@
              $this->feedback($id, 'renamed');
          } catch (Throwable $e) { $this->feedback($id, 'rename_failed'); }
      }
-@@ -118,7 +128,7 @@
+@@ -118,7 +132,7 @@
          $id = (int) $this->input->post('provider_id');
          $provider = $this->provider($id);
          try {
@@ -896,7 +942,7 @@
              $this->feedback($id, $ok ? 'refreshed' : 'refresh_failed');
          } catch (Throwable $e) {
              $this->feedback($id, 'refresh_failed');
-@@ -136,7 +146,7 @@
+@@ -136,7 +150,7 @@
              show_error('Confirmation required', 400);
          }
          try {
@@ -3414,6 +3460,60 @@
 +    }
 +}
 --- /dev/null
++++ b/application/libraries/Rdv_rule_editor.php
+@@ -0,0 +1,51 @@
++<?php defined('BASEPATH') or exit('No direct script access allowed');
++
++/** The same editor and versioned POST actions serve the overview and each connection. */
++final class Rdv_rule_editor
++{
++    public static function path(int $id,string $slot): string
++    {
++        return match ($slot) {
++            'main'=>'caldav_settings?provider_id='.$id,
++            'dav2'=>'baikal_readonly?provider_id='.$id,
++            'outlook','outlook2'=>'outlook_settings?provider_id='.$id.'&slot='.$slot,
++        };
++    }
++
++    public static function form(array $p,string $slot): array
++    {
++        return $slot==='main' ? Main_title_rules::form($p) : Outlook_calendar_store::SOURCES[$slot]::ruleForm($p);
++    }
++
++    public static function module(array $p,string $slot,array $status): ?array
++    {
++        $id=(int)$p['id'];
++        if (session('role_slug')!==DB_SLUG_ADMIN || !can('edit',PRIV_SYSTEM_SETTINGS) ||
++            !can('edit',PRIV_USERS) || !can_manage_provider($id)) return null;
++        $data=['id'=>$id,'slot'=>$slot,'timezone'=>$p['timezone'],'organizer'=>trim($p['first_name'].' '.$p['last_name']),
++            'enabled'=>!empty($status['enabled']),'name'=>$status['name']??match ($slot) { 'main'=>'Baïkal principal','dav2'=>'Baïkal secondaire','outlook'=>'Outlook 1','outlook2'=>'Outlook 2' }];
++        if (!$data['enabled']) return $data;
++        try {
++            $data['form']=self::form($p,$slot);
++            if ($slot!=='main') {
++                $data['mode']=$status['mode'];
++                $data['policy_version']=$status['policy_version'];
++            }
++        } catch (Throwable $e) {
++            // A changed or unreadable policy must never break connection settings.
++            $data['form']=null;
++        }
++        return $data;
++    }
++
++    public static function render(?array $s,bool $module=false): void
++    {
++        if (!$s) return;
++        $key=$s['id'].'-'.$s['slot'];
++        $session=get_instance()->session;
++        $review=$session->flashdata('rules_review');
++        $modeResult=$session->flashdata('rdv_mode_result');
++        $security=get_instance()->security;
++        require APPPATH.'views/components/rdv_rules.php';
++    }
++}
+--- /dev/null
 +++ b/application/migrations/079_extra_calendar_sources.php
 @@ -0,0 +1,24 @@
 +<?php defined('BASEPATH') or exit('No direct script access allowed');
@@ -3725,6 +3825,95 @@
      <dialog id="rdv-review" aria-labelledby="rdv-review-title" aria-describedby="rdv-warning">
          <h2 id="rdv-review-title"><?= $t('Vider cet agenda ?','Clear this calendar?') ?></h2>
          <p id="rdv-owner"></p>
+--- /dev/null
++++ b/application/views/components/rdv_rules.php
+@@ -0,0 +1,86 @@
++<?php defined('BASEPATH') or exit('No direct script access allowed'); ?>
++<?php if ($module): ?>
++<section id="availability-rules" class="rdv-module-rules card card-body mb-3"
++    data-provider="<?= (int)$s['id'] ?>" data-connected="<?= (int)$s['enabled'] ?>" data-slot="<?= e($s['slot']) ?>">
++<div class="rdv-rule-header">
++<h5>Règles de disponibilité et mots-clés</h5>
++<a class="small" href="<?= e(site_url('calendar_health').($s['enabled']?'?rules='.$key.'#health-'.$key:'')) ?>">Santé des calendriers</a>
++</div>
++<p class="small mb-1"><?= e($s['organizer']) ?> · <?= e($s['name']) ?></p>
++<?php if (!$s['enabled']): ?>
++<p class="mb-0 small">Connectez ce calendrier pour définir les mots-clés des événements non bloquants.</p>
++</section>
++<?php return; endif; ?>
++<?php if (!$s['form']): ?>
++<p role="status">Règles indisponibles. Actualisez la page pour réessayer.</p></section>
++<?php return; endif; ?>
++<?php endif; ?>
++<?php if ($s['slot']!=='main'): ?>
++<form action="<?= e(site_url('calendar_health/save')) ?>" method="post" class="mt-2">
++<input type="hidden" name="<?= e($security->get_csrf_token_name()) ?>" value="<?= e($security->get_csrf_hash()) ?>">
++<input type="hidden" name="context" value="<?= $module?'module':'health' ?>">
++<input type="hidden" name="provider_id" value="<?= (int)$s['id'] ?>">
++<input type="hidden" name="slot" value="<?= e($s['slot']) ?>">
++<input type="hidden" name="version" value="<?= e($s['policy_version']) ?>">
++<label for="mode-<?= e($key) ?>" class="fw-semibold">Si la lecture échoue</label>
++<div class="d-flex gap-2 flex-wrap align-items-center">
++<select name="minutes" id="mode-<?= e($key) ?>" class="form-select form-select-sm" aria-describedby="<?= $module?'module-mode-info':'health-info' ?>">
++<?php foreach ([0=>'Strict · 20 min',120=>'Tolérant · 2 h',60=>'Tolérant · 1 h',360=>'Tolérant · 6 h'] as $minutes=>$label): ?>
++<option value="<?= $minutes ?>" <?= $minutes===$s['mode']?'selected':'' ?>><?= $label ?></option>
++<?php endforeach; ?></select>
++<button class="btn btn-primary btn-sm">Enregistrer le mode</button></div></form>
++<?php if ($module): ?><small id="module-mode-info">Le mode tolérant conserve les plages occupées connues jusqu’à la limite choisie depuis le dernier relevé valide. Une modification récente peut manquer.</small><?php endif; ?>
++<?php else: ?><span>Vérification directe avant réservation · Strict</span><?php endif; ?>
++<?php if (($modeResult['key']??null)===$key): ?>
++<div role="status" class="rdv-evaluation mt-2"><?= $modeResult['code']==='ok'?'Mode enregistré pour ce calendrier.':'La source a changé. Vérifiez le calendrier avant de recommencer.' ?></div>
++<?php endif; ?>
++<?php
++    $form=$s['form'];
++    $evaluation=($review['key']??'')===$key ? $review : null;
++    $state=$evaluation['state']??null;
++    $draft=$evaluation && $state!=='saved' && ($evaluation['version']??'')===$form['version'];
++    $policy=$draft ? $evaluation['policy'] : $form['policy'];
++?>
++<details class="rdv-keywords" <?= $module || $evaluation || get_instance()->input->get('rules')===$key ? 'open':'' ?>>
++<summary>Événements non bloquants · Mots-clés
++<span class="rdv-term-list"><?php $terms=$form['policy']['terms']; ?>
++<?php if (!$terms): ?>Ajouter des mots-clés<?php else: ?>
++<?php foreach ($terms as $term): ?><b><?= e($term) ?></b><?php endforeach; ?>
++<?php endif; ?></span></summary>
++<p>Seul le titre est comparé, sans tenir compte des accents ni des majuscules. Un événement correspondant laisse le créneau réservable si rien d’autre ne le bloque.</p>
++<form action="<?= e(site_url('calendar_health/keywords')) ?>" method="post">
++<input type="hidden" name="<?= e($security->get_csrf_token_name()) ?>" value="<?= e($security->get_csrf_hash()) ?>">
++<input type="hidden" name="context" value="<?= $module?'module':'health' ?>">
++<input type="hidden" name="provider_id" value="<?= (int)$s['id'] ?>">
++<input type="hidden" name="slot" value="<?= e($s['slot']) ?>">
++<input type="hidden" name="version" value="<?= e($form['version']) ?>">
++<label for="terms-<?= e($key) ?>">Mots-clés ou expressions, un par ligne</label>
++<textarea id="terms-<?= e($key) ?>" class="form-control form-control-sm" name="terms" rows="3" maxlength="1300" placeholder="Congés&#10;Vacances&#10;RTT"><?= e(implode("
++",$policy['terms'])) ?></textarea>
++<small>20 expressions maximum, 60 caractères chacune. Videz la liste et enregistrez pour désactiver les exceptions.</small>
++<label for="rule-<?= e($key) ?>">Correspondance</label>
++<select id="rule-<?= e($key) ?>" class="form-select form-select-sm" name="mode">
++<option value="word" <?= $policy['mode']==='word'?'selected':'' ?>>Mot ou expression entière dans le titre</option>
++<option value="exact" <?= $policy['mode']==='exact'?'selected':'' ?>>Titre exact</option>
++</select>
++<label class="d-flex gap-2"><input class="form-check-input flex-shrink-0" type="checkbox" name="visible" value="1" <?= $policy['visible']?'checked':'' ?>> Afficher le mot-clé et la plage dans l’agenda interne</label>
++<?php if ($evaluation): ?>
++<div role="status" class="rdv-evaluation">
++<?php if ($state==='invalid'): ?>Vérifiez les mots-clés. Limite de 60 caractères par expression, sans caractères spéciaux hormis les tirets, points, apostrophes, crochets, + et _.
++<?php elseif (!$draft && $state!=='saved'): ?>La connexion ou les règles ont changé. Vérifiez les valeurs avant de recommencer.
++<?php elseif ($state==='unavailable'): ?>Lecture impossible ou calendrier en cours de modification. Les règles précédentes restent actives. Réessayez.
++<?php else: ?>
++<strong><?= $state==='saved'?'Règles enregistrées':'Aperçu sans modification' ?></strong>
++<div><?= (int)$evaluation['summary']['count'] ?> occurrence(s) sur la période lue · <?= e($s['timezone']) ?></div>
++<?php foreach ($evaluation['summary']['items'] as $item): ?><div><?= e($item) ?></div><?php endforeach; ?>
++<?php if ($evaluation['summary']['count']>5): ?><small>Seuls cinq exemples sont affichés.</small><?php endif; ?>
++<?php endif; ?>
++</div>
++<?php endif; ?>
++<div class="d-flex gap-2 flex-wrap">
++<button class="btn btn-sm btn-outline-primary" name="action" value="preview">Prévisualiser</button>
++<button class="btn btn-sm btn-primary" name="action" value="apply">Enregistrer les règles</button>
++</div>
++</form>
++</details>
++<?php if ($module): ?></section><?php endif; ?>
 --- a/application/views/components/settings_nav.php
 +++ b/application/views/components/settings_nav.php
 @@ -1,6 +1,6 @@
@@ -3741,7 +3930,7 @@
      <?php if (session('role_slug') === DB_SLUG_ADMIN && can('edit', PRIV_SYSTEM_SETTINGS)): ?>
 -    <li class="nav-item mb-3"><a id="rdv-mail-nav" class="nav-link px-0 py-2" <?= $currentLink('mail_center') ?> href="<?= site_url('mail_center') ?>"><?= config('language') === 'french' ? 'Messagerie et notifications' : 'Mail and notifications' ?></a></li>
 +    <?php if (can('edit',PRIV_USERS)): ?>
-+    <li class="nav-item mb-3"><a class="nav-link px-0 py-2" <?= $currentLink('calendar_health') ?> href="<?= e(site_url('calendar_health')) ?>">Santé des calendriers</a></li>
++    <li class="nav-item mb-3"><a class="nav-link px-0 py-2" <?= $currentLink('calendar_health') ?> href="<?= e(site_url('calendar_health')) ?>">Santé des calendriers<small class="d-block rdv-nav-hint">Disponibilités et mots-clés</small></a></li>
 +    <?php endif; ?>
 +    <li class="nav-item mb-3"><a id="rdv-mail-nav"  class="nav-link px-0 py-2" <?= $currentLink('mail_center') ?> href="<?= site_url('mail_center') ?>"><?= config('language') === 'french' ? 'Messagerie et notifications' : 'Mail and notifications' ?></a></li>
      <li class="nav-item mb-3"><a id="rdv-visuals-nav" class="nav-link px-0 py-2" <?= $currentLink('mail_center/visuals') ?> href="<?= site_url('mail_center/visuals') ?>"><?= config('language') === 'french' ? 'Visuels des Courriels de RDV' : 'Appointment email previews' ?></a></li>
@@ -3759,7 +3948,7 @@
  
 --- /dev/null
 +++ b/application/views/pages/baikal_readonly.php
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,70 @@
 +<?php extend('layouts/backend_layout'); ?>
 +<?php section('content'); ?>
 +<?php
@@ -3801,6 +3990,7 @@
 +</form>
 +<?php if ($id): ?>
 +<p class="small"><a href="<?= e(site_url('mail_center').'#rdv-jobs') ?>"><?= $t('Tâche Baïkal','Baikal task') ?></a> · <?= vars('dav_running')?$t('Activée','Enabled'):$t('En pause','Paused') ?></p>
++<?php Rdv_rule_editor::render(vars('rule_editor'),true); ?>
 +<?php if ($s['enabled']): ?>
 +<section class="card card-body mb-3">
 +<h5><?= e($s['name']) ?></h5>
@@ -3867,7 +4057,7 @@
              </div>
  
 +            <nav class="rdv-source-tabs">
-+                <a class="btn btn-sm btn-primary" aria-current="page" href="<?= e(site_url('caldav_settings')) ?>"><?= $t('Principal · Bidirectionnel','Primary · Two-way') ?></a>
++                <a class="btn btn-sm btn-primary" aria-current="page" href="<?= e(site_url('caldav_settings').'?provider_id='.(int)vars('baikal_selected_provider')) ?>"><?= $t('Principal · Bidirectionnel','Primary · Two-way') ?></a>
 +                <a class="btn btn-sm btn-outline-primary" id="rdv-dav2" href="<?= e(site_url('baikal_readonly').'?provider_id='.(int)vars('baikal_selected_provider')) ?>"><?= $t('Secondaire · Lecture seule','Secondary · Read only') ?></a>
 +            </nav>
              <div id="baikal-feedback" class="alert" role="status" aria-live="polite" hidden></div>
@@ -3892,7 +4082,13 @@
                              <strong id="baikal-held">—</strong>.
                              <?= $t('Ces éléments sont protégés et ne bloquent pas la synchronisation normale.', 'These entries are held and do not block normal synchronization.') ?>
                          </div>
-@@ -78,31 +85,32 @@
+@@ -73,36 +80,38 @@
+                 </div>
+             </div>
+ 
++<?php Rdv_rule_editor::render(vars('rule_editor'),true); ?>
+             <section class="card mb-4" aria-labelledby="calendar-identity-heading">
+                 <div class="card-body">
                      <h5 id="calendar-identity-heading"><?= $t('Identité des calendriers et libellé des rendez-vous', 'Calendar identity and appointment titles') ?></h5>
                      <div class="row g-3">
                          <div class="col-md-6">
@@ -3935,7 +4131,7 @@
                      <p class="form-text mb-0" id="remote-cancel-enabled"><?= $t('La suppression vérifiée est prioritaire sur les modifications locales. Retrouvez la dernière version dans l’historique. Les clients sont prévenus pour les rendez-vous à venir si les e-mails sont activés et leur adresse valide.', 'Confirmed deletions take priority over local edits. Find the last version in history. Future bookings with a valid address trigger mail if customer notifications are enabled.') ?></p>
                      <?php if (session('role_slug')===DB_SLUG_ADMIN): ?>
                      <a class="btn btn-outline-primary mt-3" href="<?= e(site_url('deleted_appointments')) ?>"><?= $t('Historique des suppressions','Deletion history') ?></a>
-@@ -116,8 +124,8 @@
+@@ -116,8 +125,8 @@
                  <div class="card-body">
                      <div class="d-flex flex-wrap gap-2 justify-content-between align-items-start">
                          <div>
@@ -3946,7 +4142,7 @@
                              <p class="small mb-2"><?= $t('Seuls les rendez-vous clients, sans noms, notes ni liens privés, sont inclus. Les blocages internes et événements externes ne sont pas publiés.', 'Only customer appointments, without names, notes or private links, are included. Internal restrictions and external events are not published.') ?></p>
                              <strong id="ea-subscription-status" class="small" role="status" aria-live="polite">—</strong>
                          </div>
-@@ -154,7 +162,7 @@
+@@ -154,7 +163,7 @@
                      </div>
                      <div class="row g-2 mt-3">
                          <div class="col-md-4"><div class="border rounded p-3 h-100">
@@ -3955,7 +4151,7 @@
                              <div class="small"><?= $t('Rendez-vous clients uniquement en sortie', 'Only customer appointments exported') ?></div>
                          </div></div>
                          <div class="col-md-4"><div class="border rounded p-3 h-100">
-@@ -168,7 +176,7 @@
+@@ -168,7 +177,7 @@
                              <div id="supervision-notification-counts" class="small mt-1">—</div>
                          </div></div>
                      </div>
@@ -3964,7 +4160,7 @@
                      <div id="supervision-results" hidden>
                          <p id="supervision-scope" class="small fw-semibold" role="status" aria-live="polite"></p>
                          <div id="supervision-summary" class="border rounded p-3 mb-3"></div>
-@@ -198,7 +206,7 @@
+@@ -198,7 +207,7 @@
                      </div>
                      <div id="held-review-results" hidden>
                          <div id="held-review-summary" class="small fw-semibold my-3" role="status" aria-live="polite"></div>
@@ -3973,7 +4169,7 @@
                          <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
                              <button id="held-review-all" type="button" class="btn btn-primary" disabled>
                                  <i class="fas fa-search me-2"></i><?= $t('Vérifier toutes les lignes de cette page', 'Verify all rows on this page') ?>
-@@ -223,7 +231,7 @@
+@@ -223,7 +232,7 @@
                                      <tr>
                                          <th scope="col"><?= $t('Correspondance', 'Mapping') ?></th>
                                          <th scope="col"><?= $t('Situation locale et doublons', 'Local evidence and duplicates') ?></th>
@@ -3982,7 +4178,7 @@
                                          <th scope="col"><?= $t('Traitement recommandé', 'Proposed handling') ?></th>
                                      </tr>
                                  </thead>
-@@ -248,7 +256,7 @@
+@@ -248,7 +257,7 @@
                              <label for="baikal-url" class="form-label"><?= $t('Adresse CalDAV du serveur', 'Server CalDAV address') ?></label>
                              <input id="baikal-url" class="form-control" type="url" required
                                  placeholder="https://caldav.example.org/baikal/dav.php/" autocomplete="off">
@@ -4078,17 +4274,14 @@
      </div>
 --- /dev/null
 +++ b/application/views/pages/calendar_health.php
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,51 @@
 +<?php extend('layouts/backend_layout'); ?>
 +<?php section('content'); ?>
 +<?php
 +$h=vars('health');
-+$security=get_instance()->security;
 +$labels=['ok'=>'À jour','paused'=>'Tâche en pause','timer'=>'Minuteur à vérifier','check'=>'Synchronisation à vérifier',
 +    'expired'=>'Réservations suspendues','grace'=>'Dernier relevé connu','retry'=>'Nouvelle tentative prévue'];
 +$kinds=['main'=>'Baïkal principal','dav2'=>'Baïkal secondaire','outlook'=>'Outlook 1','outlook2'=>'Outlook 2'];
-+$state=vars('feedback');
-+$review=vars('review');
 +?>
 +<div class="container backend-page py-3" id="rdv-health"><div class="row g-3">
 +<aside class="col-lg-3"><?php component('settings_nav'); ?></aside>
@@ -4096,7 +4289,6 @@
 +<div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
 +<h4 class="mb-0">Santé des calendriers</h4>
 +<a class="btn btn-outline-primary btn-sm" href="<?= e(site_url('calendar_health')) ?>">Actualiser l’état</a></div>
-+<?php if ($state): ?><div role="status" class="alert <?= $state==='ok'?'alert-success':'alert-warning' ?>"><?= $state==='ok'?'Mode enregistré pour ce calendrier.':'La source a changé. Vérifiez le calendrier avant de recommencer.' ?></div><?php endif; ?>
 +<section class="health-jobs">
 +<?php foreach (['sync'=>'Baïkal','outlook'=>'Outlook','notifications'=>'Courriels'] as $name=>$title):
 +    $job=$h['workers'][$name]; ?>
@@ -4105,6 +4297,10 @@
 +<small>Dernier réveil · <?= $job['last']?gmdate('d/m H:i',$job['last']).' UTC':'—' ?></small></a>
 +<?php endforeach; ?>
 +</section>
++<div class="rdv-rule-heading">
++<h5>Règles de disponibilité et mots-clés</h5>
++<p>Ouvrez « Événements non bloquants » sur la carte du calendrier à régler. Les mêmes règles sont accessibles dans Outlook et Baïkal.</p>
++</div>
 +<section class="health-sources">
 +<?php foreach ($h['sources'] as $s):
 +    $key=$s['id'].'-'.$s['slot'];
@@ -4117,65 +4313,9 @@
 +<div><?= e($s['organizer']) ?> · <?= e($s['timezone']) ?></div>
 +<div>Dernier succès · <?= e($when) ?></div>
 +<?php if ($s['failures']): ?><div><?= (int)$s['failures'] ?> échec(s) consécutif(s)<?= $s['retry']?' · Délai de reprise de '.$s['retry'].' min':'' ?></div><?php endif; ?>
-+<?php if ($s['slot']!=='main'): ?>
-+<form action="<?= e(site_url('calendar_health/save')) ?>" method="post" class="mt-2">
-+<input type="hidden" name="<?= e($security->get_csrf_token_name()) ?>" value="<?= e($security->get_csrf_hash()) ?>">
-+<input type="hidden" name="provider_id" value="<?= (int)$s['id'] ?>">
-+<input type="hidden" name="slot" value="<?= e($s['slot']) ?>">
-+<input type="hidden" name="version" value="<?= e($s['policy_version']) ?>">
-+<label for="mode-<?= e($key) ?>" class="fw-semibold">Si la lecture échoue</label>
-+<div class="d-flex gap-2 flex-wrap align-items-center">
-+<select name="minutes" id="mode-<?= e($key) ?>" class="form-select form-select-sm" aria-describedby="health-info">
-+<?php foreach ([0=>'Strict · 20 min',120=>'Tolérant · 2 h',60=>'Tolérant · 1 h',360=>'Tolérant · 6 h'] as $minutes=>$label): ?>
-+<option value="<?= $minutes ?>" <?= $minutes===$s['mode']?'selected':'' ?>><?= $label ?></option>
-+<?php endforeach; ?></select>
-+<button class="btn btn-primary btn-sm">Enregistrer</button></div></form>
-+<?php else: ?><span>Vérification directe avant réservation · Strict</span><?php endif; ?>
-+<?php
-+    $form=$s['form'];
-+    $evaluation=($review['key']??'')===$key ? $review : null;
-+    $state=$evaluation['state']??null;
-+    $draft=$evaluation && $state!=='saved' && ($evaluation['version']??'')===$form['version'];
-+    $policy=$draft ? $evaluation['policy'] : $form['policy'];
-+?>
-+<details class="rdv-keywords" <?= $evaluation?'open':'' ?>>
-+<summary>Événements non bloquants <span><?= count($form['policy']['terms']) ?> mot(s)-clé(s)</span></summary>
-+<p>Seul le titre est lu pour la comparaison. Les accents et les majuscules sont ignorés. Une autre occupation sur la même plage reste prioritaire.</p>
-+<form action="<?= e(site_url('calendar_health/keywords')) ?>" method="post">
-+<input type="hidden" name="<?= e($security->get_csrf_token_name()) ?>" value="<?= e($security->get_csrf_hash()) ?>">
-+<input type="hidden" name="provider_id" value="<?= (int)$s['id'] ?>">
-+<input type="hidden" name="slot" value="<?= e($s['slot']) ?>">
-+<input type="hidden" name="version" value="<?= e($form['version']) ?>">
-+<label for="terms-<?= e($key) ?>">Mots-clés ou expressions, un par ligne</label>
-+<textarea id="terms-<?= e($key) ?>" class="form-control form-control-sm" name="terms" rows="3" maxlength="1300" placeholder="Congés&#10;Vacances&#10;RTT"><?= e(implode("
-+",$policy['terms'])) ?></textarea>
-+<small>20 maximum. Videz la liste et enregistrez pour désactiver les exceptions.</small>
-+<label for="rule-<?= e($key) ?>">Correspondance</label>
-+<select id="rule-<?= e($key) ?>" class="form-select form-select-sm" name="mode">
-+<option value="word" <?= $policy['mode']==='word'?'selected':'' ?>>Mot ou expression entière dans le titre</option>
-+<option value="exact" <?= $policy['mode']==='exact'?'selected':'' ?>>Titre exact</option>
-+</select>
-+<label class="d-flex gap-2"><input class="form-check-input flex-shrink-0" type="checkbox" name="visible" value="1" <?= $policy['visible']?'checked':'' ?>> Afficher le mot-clé et la plage dans l’agenda interne</label>
-+<?php if ($evaluation): ?>
-+<div role="status" class="rdv-evaluation">
-+<?php if ($state==='invalid'): ?>Vérifiez les mots-clés. Limite de 60 caractères par expression, sans caractères spéciaux hormis les tirets, points, apostrophes, crochets, + et _.
-+<?php elseif (!$draft && $state!=='saved'): ?>La connexion ou les règles ont changé. Vérifiez les valeurs avant de recommencer.
-+<?php elseif ($state==='unavailable'): ?>Lecture impossible ou calendrier en cours de modification. Les règles précédentes restent actives. Réessayez.
-+<?php else: ?>
-+<strong><?= $state==='saved'?'Règles enregistrées':'Aperçu sans modification' ?></strong>
-+<div><?= (int)$evaluation['summary']['count'] ?> occurrence(s) sur la période lue · <?= e($s['timezone']) ?></div>
-+<?php foreach ($evaluation['summary']['items'] as $item): ?><div><?= e($item) ?></div><?php endforeach; ?>
-+<?php if ($evaluation['summary']['count']>5): ?><small>Seuls cinq exemples sont affichés.</small><?php endif; ?>
-+<?php endif; ?>
-+</div>
-+<?php endif; ?>
-+<div class="d-flex gap-2 flex-wrap">
-+<button class="btn btn-sm btn-outline-primary" name="action" value="preview">Prévisualiser</button>
-+<button class="btn btn-sm btn-primary" name="action" value="apply">Enregistrer les règles</button>
-+</div>
-+</form>
-+</details>
-+<a class="mt-2" href="<?= e(site_url($s['path'])) ?>">Ouvrir la connexion</a>
++<?php Rdv_rule_editor::render($s); ?>
++<a class="mt-2" href="<?= e(site_url($s['path']).'#availability-rules') ?>">Ouvrir les règles dans le module</a>
++<a class="small" href="<?= e(site_url($s['path'])) ?>">Ouvrir la connexion</a>
 +</article>
 +<?php endforeach; ?>
 +<?php if (!$h['sources']): ?><p>Aucun calendrier connecté.</p><?php endif; ?>
@@ -4319,7 +4459,7 @@
      if (!$group) continue;
      if (!$main): ?>
  <details id="other-integrations" class="mt-3" <?= !array_filter($active)?'open':'' ?>><summary class="py-2 fw-semibold"><?= $t('Autres intégrations','Other integrations') ?> · <?= count($group) ?></summary>
-@@ -31,10 +33,20 @@
+@@ -31,10 +33,23 @@
  <?php foreach ($group as $key=>[$name,$info,$url,$icon]): ?>
  <section id="<?= $key ?>-integration" class="card">
  <h5><i class="fas fa-<?= $icon ?> text-primary me-2" aria-hidden="true"></i><?= e($name) ?></h5>
@@ -4336,6 +4476,9 @@
 -<?php if (can('edit',PRIV_SYSTEM_SETTINGS) && (!in_array($key,['baikal','outlook'],true)||can('edit',PRIV_USERS))): ?>
 +<?php if ($url && ($key!=='free-sms' || (session('role_slug')===DB_SLUG_ADMIN && can('edit',PRIV_USERS))) && can('edit',PRIV_SYSTEM_SETTINGS) && (!in_array($key,['baikal','outlook'],true)||can('edit',PRIV_USERS))): ?>
  <a href="<?= e(site_url($url)) ?>" class="btn btn-sm btn-outline-primary mt-auto"><?= lang('configure') ?><span class="visually-hidden"> <?= e($name) ?></span></a>
++<?php if (in_array($key,['outlook','baikal'],true) && session('role_slug')===DB_SLUG_ADMIN): ?>
++<a class="small mt-2 rdv-rules-link" href="<?= e(site_url($url).'#availability-rules') ?>"><?= $t('Disponibilités et mots-clés','Availability and keywords') ?></a>
++<?php endif; ?>
 +<?php if ($key==='baikal'): ?>
 +<a class="small mt-2" href="<?= e(site_url('baikal_readonly')) ?>"><?= $t('Calendrier secondaire','Secondary calendar') ?></a>
 +<?php endif; ?>
@@ -4541,7 +4684,13 @@
                  <label class="form-label fw-semibold" for="outlook-provider"><?= $t('Organisateur', 'Organizer') ?></label>
                  <div class="d-flex flex-wrap gap-2">
                      <select class="form-select flex-grow-1 w-auto" name="provider_id" id="outlook-provider" <?= !$selected ? 'disabled' : '' ?>>
-@@ -50,6 +62,8 @@
+@@ -45,11 +57,14 @@
+                 </div>
+             </form>
+             <?php if ($selected): ?>
++<?php Rdv_rule_editor::render(vars('rule_editor'),true); ?>
+                 <div class="card card-body mb-4">
+                     <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                          <h5 class="mb-0"><?= $t('État de l’abonnement', 'Subscription status') ?></h5>
                          <?php if (!$status['enabled']): ?>
                              <span class="badge text-bg-secondary"><?= $t('Non connecté', 'Not connected') ?></span>
@@ -4550,7 +4699,7 @@
                          <?php elseif (!$status['fresh']): ?>
                              <span class="badge text-bg-warning"><?= $t('Disponibilités non vérifiées', 'Unverified availability') ?></span>
                          <?php else: ?>
-@@ -59,7 +73,7 @@
+@@ -59,7 +74,7 @@
                      <?php if ($status['enabled']): ?>
                          <form method="post" action="<?= site_url('outlook_settings/rename') ?>" class="mb-3">
                              <input type="hidden" name="<?= e($csrfName) ?>" value="<?= e($csrfToken) ?>">
@@ -4559,7 +4708,7 @@
                              <label class="form-label" for="outlook-calendar-name"><?= $t('Nom du calendrier affiché', 'Displayed calendar name') ?></label>
                              <div class="input-group">
                                  <input class="form-control" id="outlook-calendar-name" name="calendar_name" maxlength="60" value="<?= e($status['name'] ?? 'Outlook') ?>">
-@@ -75,16 +89,16 @@
+@@ -75,16 +90,16 @@
                          <?php if ($status['last_error']): ?><p class="text-warning mt-3 mb-0"><?= $t('Dernière actualisation en échec.', 'Last refresh failed.') ?></p><?php endif; ?>
                          <form method="post" action="<?= site_url('outlook_settings/refresh') ?>" class="mt-3">
                              <input type="hidden" name="<?= e($csrfName) ?>" value="<?= e($csrfToken) ?>">
@@ -4568,7 +4717,7 @@
                              <button class="btn btn-primary"><?= $t('Actualiser les disponibilités', 'Refresh availability') ?></button>
                          </form>
 -                        <p class="form-text mt-2 mb-0"><?= $t('Lecture recommandée toutes les 5 minutes. Après 20 minutes sans relevé valide, les nouveaux créneaux non vérifiés sont bloqués. Outlook peut publier les changements avec un délai.', 'Polling every five minutes is recommended. After twenty minutes without a valid snapshot, unverified new slots are blocked. Outlook publication can be delayed.') ?></p>
-+                        <p class="form-text mt-2 mb-0"><?= $t('Lecture automatique selon la tâche correspondante. La limite de validité se règle dans Santé des calendriers. Outlook peut publier les changements avec un délai.', 'Polling every five minutes is recommended. Manage the validity limit in Calendar health. Outlook publication can be delayed.') ?></p>
++                        <p class="form-text mt-2 mb-0"><?= $t('Lecture automatique selon la tâche correspondante. La limite de validité se règle dans les règles de disponibilité. Outlook peut publier les changements avec un délai.', 'Polling every five minutes is recommended. See availability rules for the validity limit. Outlook publication can be delayed.') ?></p>
                      <?php endif; ?>
                  </div>
                  <form method="post" action="<?= site_url('outlook_settings/connect') ?>" class="card card-body mb-4" autocomplete="off">
@@ -4580,7 +4729,7 @@
                      <label class="form-label" for="outlook-ics-url"><?= $t('Lien ICS publié depuis Outlook', 'Published Outlook ICS link') ?></label>
                      <input class="form-control" type="password" id="outlook-ics-url" name="ics_url" autocomplete="new-password" maxlength="4096" required>
                      <p class="form-text"><?= $t('Collez le lien HTTPS ICS, et non le lien HTML. Ce lien donne accès au calendrier : il est confidentiel, chiffré sur le serveur et jamais réaffiché.', 'Paste the HTTPS ICS link, not an HTML link. It grants calendar access: it is confidential, encrypted on the server and never displayed again.') ?></p>
-@@ -92,9 +106,9 @@
+@@ -92,9 +107,9 @@
                  </form>
                  <?php if ($status['enabled']): ?>
                      <form method="post" action="<?= site_url('outlook_settings/disconnect') ?>" class="card card-body">
@@ -4693,7 +4842,7 @@
 +<div class="rb-tile"><strong>Sur sept jours, aujourd’hui inclus</strong><?= $w['week'] ?> rendez-vous</div>
 +<div class="rb-tile"><strong>Prochain rendez-vous</strong><?= $w['next'] ?></div>
 +<?php foreach ($w['sources'] as $source): ?>
-+<a class="rb-tile" href="<?= e(site_url('calendar_health')) ?>"><strong><?= e($source['name']) ?></strong>
++<a class="rb-tile" href="<?= e(site_url('calendar_health').'#health-'.$id.'-'.$source['slot']) ?>"><strong><?= e($source['name']) ?></strong>
 +<span class="<?= $source['state']==='ok'?'rb-ok':'rb-check' ?>"><?= $labels[$source['state']] ?></span>
 +<small>Dernier succès · <?= $source['last']?$w['now']->setTimestamp(strtotime($source['last']))->format('d/m H:i'):'Non observé' ?></small></a>
 +<?php endforeach; ?>
@@ -4717,7 +4866,7 @@
 +<?php end_section('content'); ?>
 --- /dev/null
 +++ b/assets/css/rdv32.css
-@@ -0,0 +1,211 @@
+@@ -0,0 +1,234 @@
 +/* Production 32. Keep input hit areas and tab order intact. */
 +:is(#filter-providers,#filter-admins,#filter-secretaries)>form{display:none!important}
 +.backend-page{--rdv-border:var(--bs-border-color,#dce5ef);font-size:.91rem;line-height:1.42}
@@ -4929,6 +5078,29 @@
 +#rdv-board .rb-check{color:#8e5305}
 +#rdv-board .rb-info{color:#285691}
 +@media(max-width:780px){#rdv-board .rb-fields{grid-template-columns:repeat(2,minmax(0,1fr))}#rdv-board .rb-fields>:first-child,#rdv-board .rb-fields>:last-child{grid-column:1/-1}}
++
++/* Availability settings. The same source has one policy in both views. */
++.rdv-module-rules,.health-sources article{scroll-margin-top:5rem;min-width:0;overflow-wrap:anywhere}
++.rdv-module-rules[hidden]{display:none!important}
++.rdv-module-rules.card{border-radius:.85rem;border-color:var(--bs-primary-border-subtle,#becfed)}
++.rdv-rule-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.45rem}
++.rdv-rule-header h5,.rdv-rule-heading h5{font-size:1.04rem;font-weight:650;margin:0}
++.rdv-rule-heading p{font-size:.875rem;margin:.25rem 0 .75rem}
++.rdv-nav-hint{font-weight:400;font-size:.78rem}
++.rdv-keywords summary{color:var(--bs-primary-text-emphasis,#154785);background:var(--bs-primary-bg-subtle,#edf5ff);border-radius:.6rem;padding:.65rem .75rem;line-height:1.45}
++.rdv-keywords summary:hover,.rdv-keywords summary:focus-visible{outline:2px solid var(--bs-primary);outline-offset:1px}
++.rdv-keywords summary .rdv-term-list{display:flex;flex-wrap:wrap;gap:.28rem;padding:0;margin:.24rem 0 0}
++.rdv-term-list b{background:var(--bs-body-bg,#fff);color:var(--bs-body-color,#193957);padding:.13rem .5rem;border-radius:.9rem;font-weight:550;max-width:100%;overflow-wrap:anywhere}
++.rdv-keywords .form-select,.rdv-keywords .form-control,.rdv-keywords label{min-width:0;max-width:100%}
++.rdv-keywords label{margin:0}
++.rdv-module-rules select[name="minutes"]{flex:1 1 11rem;min-width:0;width:auto}
++.rdv-module-rules small{font-size:.8rem;margin:.3rem 0;line-height:1.45}
++.rdv-module-rules .rdv-keywords button{min-height:40px}
++.health-sources article:target{outline:2px solid var(--bs-primary);outline-offset:2px}
++@media(max-width:575px){
++ .rdv-keywords .btn,.rdv-module-rules form>.d-flex .btn{width:100%;min-height:42px}
++ .rdv-keywords textarea.form-control{font-size:1rem}
++}
 --- a/assets/js/components/appointments_modal.js
 +++ b/assets/js/components/appointments_modal.js
 @@ -224,7 +224,81 @@
@@ -5235,16 +5407,82 @@
          $('#baikal-pending').text(current ? current.pending : '—');
          $('#baikal-conflicts').text(current ? current.conflicts : '—');
          $('#baikal-held').text(current ? current.held || 0 : '—');
-@@ -664,6 +671,8 @@
+@@ -568,13 +575,48 @@
+         updateControls();
+     }
+ 
+-    async function readStatus(resetFields = false) {
++    function refreshRuleEditor(force) {
++        const panel = document.getElementById('availability-rules');
++        if (!panel) return;
++        const id = String($provider.val());
++        if (!force && panel.dataset.provider === id && panel.dataset.connected === String(Number(Boolean(current.enabled)))) {
++            panel.hidden = false;
++            return;
++        }
++        panel.hidden = true;
++        panel.dataset.provider = '';
++        const url = new URL(window.location.href);
++        url.search = new URLSearchParams({provider_id: id});
++        url.hash = 'availability-rules';
++        const pending = String(++ruleGeneration);
++        panel.dataset.request = pending;
++        const active = () => panel.isConnected && panel.dataset.request === pending && String($provider.val()) === id;
++        fetch(url, {cache:'no-store',redirect:'error',signal:typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined})
++            .then(response => { if (!response.ok) throw Error(); return response.text(); })
++            .then(html => {
++                if (!active()) return;
++                const replacement = new DOMParser().parseFromString(html, 'text/html').getElementById('availability-rules');
++                if (replacement?.dataset.provider !== id || replacement.dataset.slot !== 'main') throw Error();
++                panel.replaceWith(replacement);
++            }).catch(() => {
++                if (!active()) return;
++                const retry = document.createElement('a');
++                retry.href = url.href;
++                retry.textContent = t('Actualiser les règles de disponibilité et les mots-clés', 'Reload availability rules and keywords');
++                panel.replaceChildren(retry);
++                panel.hidden = false;
++            });
++    }
++    let ruleGeneration = 0;
++
++    async function readStatus(resetFields = false, newConnection = false) {
+         clearAudit();
+         clearDiagnostic();
+         clearSubscriptionLink();
+         if (!$provider.val()) { current = null; renderStatus(); return; }
+         current = requireSuccess(await App.Http.CaldavSettings.status($provider.val()));
+         renderStatus();
++        refreshRuleEditor(newConnection);
+         if (resetFields) {
+             $url.val(current.url || '');
+             $username.val(current.username || '');
+@@ -664,6 +706,15 @@
              });
          });
          $provider.on('change', () => run(async () => {
++            const panel=document.getElementById('availability-rules');
++            if (panel) panel.hidden=true;
++            const locationUrl = new URL(window.location.href);
++            locationUrl.search = new URLSearchParams({provider_id:$provider.val()});
++            history.replaceState(history.state,'',locationUrl.href);
++            const primary = document.querySelector('.rdv-source-tabs [aria-current="page"]');
++            if (primary) primary.href=locationUrl.href;
 +            const secondary=document.getElementById('rdv-dav2');
 +            if(secondary) secondary.href=secondary.href.split('?')[0]+'?provider_id='+encodeURIComponent($provider.val());
              current = null;
              $url.val(''); $username.val(''); $password.val('');
              clearChoices();
-@@ -733,7 +742,7 @@
+@@ -708,7 +759,7 @@
+                     $provider.val(), target, $username.val().trim(), $password.val()
+                 ));
+                 $password.val('');
+-                await readStatus(true);
++                await readStatus(true,true);
+                 notify(t('Calendrier connecté. Vous pouvez lancer la synchronisation.',
+                     'Calendar connected. You can now run synchronization.') + ' ' + privilegeLabel(result.calendar?.writable),
+                     result.calendar?.writable === true ? 'success' : 'warning');
+@@ -733,12 +784,12 @@
          }));
  
          $('#baikal-disconnect').on('click', () => {
@@ -5253,6 +5491,12 @@
                  'Disconnect this calendar? Existing events will not be deleted on Baikal. Pending operations may prevent disconnection.'))) return;
              run(async () => {
                  requireSuccess(await App.Http.Caldav.disableProviderSync($provider.val()));
+                 $password.val('');
+-                await readStatus(true);
++                await readStatus(true,true);
+                 notify(t('Calendrier déconnecté.', 'Calendar disconnected.'));
+             });
+         });
 --- a/assets/js/pages/legal_settings.js
 +++ b/assets/js/pages/legal_settings.js
 @@ -33,13 +33,13 @@

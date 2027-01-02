@@ -55,6 +55,31 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
   await page.reload();
   assert.equal(await box.locator('textarea').inputValue(),'Congés\nRTT');
   console.log('ADMIN_KEYWORD_PREVIEW_AND_SAVE_OK');
+  await page.click('article[id$="-main"] a[href$="#availability-rules"]');
+  await page.waitForSelector('#baikal-provider:enabled');
+  const editor=page.locator('#availability-rules');
+  assert.equal(await editor.getAttribute('data-slot'),'main');
+  assert.equal(await editor.locator('select[name=minutes]').count(),0);
+  assert.equal(await editor.locator('textarea').inputValue(),'Congés\nRTT');
+  await editor.locator('textarea').fill('Congés\nRTT\nVacances');
+  await editor.locator('button[value=preview]').click();
+  await page.waitForSelector('#availability-rules .rdv-evaluation:has-text("Aperçu sans modification")');
+  assert.match(page.url(),/caldav_settings.*provider_id=\d+#availability-rules/);
+  assert.equal(await editor.locator('.rdv-term-list b').count(),2);
+  assert.equal(await editor.locator('textarea').inputValue(),'Congés\nRTT\nVacances');
+  assert(!((await page.content()).includes('PRIVATE_TITLE')));
+  await editor.locator('button[value=apply]').click();
+  await page.waitForSelector('#availability-rules .rdv-evaluation:has-text("Règles enregistrées")');
+  await page.waitForSelector('#baikal-provider:enabled');
+  for(const width of [1440,820,390]){
+    await page.setViewportSize({width,height:910});
+    assert(await editor.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Main editor width '+width);
+  }
+  await page.setViewportSize({width:1440,height:910});
+  await editor.locator('a[href*="calendar_health"]').click();
+  assert(await box.locator('textarea').isVisible());
+  assert.equal(await box.locator('textarea').inputValue(),'Congés\nRTT\nVacances');
+  console.log('RULES_MAIN_DAV_PREVIEW_SAVE_HEALTH_ROUNDTRIP_OK');
   const maintenance=[];
   page.on('request',req=>{
     const route=new URL(req.url()).pathname.split('/data_maintenance/')[1];

@@ -179,7 +179,20 @@ if (getenv('EA_SMS_FIXTURE')==='1') {
 }
 if ($scenario=getenv('EA_VISUAL_STALE')) {
     if (!is_cli() || getenv('GITHUB_ACTIONS')!=='true' || Config::DB_HOST!=='127.0.0.1' || Config::DB_PASSWORD!=='fake-password-ci-only') throw new RuntimeException('Invalid fixture');
-    if ($scenario==='age') {
+    if (in_array($scenario,['rules','remove_rules'],true)) {
+        $fake=[
+            Outlook_calendar_store::class=>['https://outlook.office.com/test/fixture.ics','Congés'],
+            Outlook_secondary::class=>['https://outlook.office.com/test/other.ics','Vacances'],
+            Dav_secondary::class=>[json_encode(['https://calendar.example.invalid/dav/cal/','demo','fixture-password']),'RTT'],
+        ];
+        foreach ($fake as $store=>[$url,$term]) {
+            if ($scenario==='remove_rules') { $store::disconnect($provider); continue; }
+            $reader=static fn()=>[];
+            $store::connect($provider,$url,$reader);
+            $store::configureRules($provider,$store::ruleForm($provider)['version'],
+                new Calendar_title_rules(['terms'=>[$term],'mode'=>'exact','visible'=>false]),true,$reader);
+        }
+    } elseif ($scenario==='age') {
         Outlook_secondary::connect($provider,'https://outlook.office.com/test/expired.ics',static fn()=>[]);
         Outlook_secondary::rename($provider,'Outlook ESTACA test');
         $this->db->update('outlook_secondary',['last_success'=>gmdate('Y-m-d H:i:s',time()-1469),'attempt_token'=>str_repeat('a',32),'last_attempt'=>gmdate('Y-m-d H:i:s')],['provider_id'=>$id]);

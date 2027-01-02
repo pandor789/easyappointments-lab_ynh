@@ -197,6 +197,41 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
    assert((await contents.first().innerText()).includes('Essai technique 34'));
    assert(await page.isChecked('#display-cookie-notice'));
    console.log('LEGAL_EDITOR_OK',w);
+   if(w===390) {
+     scenario('rules');
+     await page.goto(base+'integrations');
+     assert.equal(await page.locator('.rdv-rules-link').count(),2);
+     await page.click('#outlook-integration .rdv-rules-link');
+     const panel=page.locator('#availability-rules');
+     for(const [route,slot,term] of [['','outlook','Congés'],['outlook_settings?slot=outlook2','outlook2','Vacances'],['baikal_readonly','dav2','RTT']]){
+       if(route) await page.goto(base+route);
+       assert.equal(await panel.getAttribute('data-slot'),slot);
+       assert(await panel.locator('textarea').isVisible());
+       assert.equal(await panel.locator('textarea').inputValue(),term);
+       assert.equal(await panel.locator('[name=mode]').inputValue(),'exact');
+       assert(!await panel.locator('[name=visible]').isChecked());
+       assert.equal(await panel.locator('form form').count(),0);
+       assert(!/fixture-password|fixture\.ics|other\.ics/.test(await panel.innerHTML()));
+       for(const width of [1440,820,390]){
+         await page.setViewportSize({width,height:900});
+         assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1),slot+' width '+width);
+       }
+       if(slot==='outlook2') {
+         await panel.locator('select[name=minutes]').selectOption('120');
+         await panel.locator('form[action*="calendar_health/save"] button').click();
+         await page.waitForSelector('#availability-rules [role=status]:has-text("Mode enregistré")');
+         assert.match(page.url(),/outlook_settings.*slot=outlook2#availability-rules/);
+       }
+       await panel.locator('a[href*="calendar_health"]').click();
+       const card=page.locator('article[id$="-'+slot+'"]');
+       assert(await card.locator('textarea').isVisible());
+       assert.equal(await card.locator('textarea').inputValue(),term);
+       assert.equal(await card.locator('[name=minutes]').inputValue(),slot==='outlook2'?'120':'0');
+       assert.equal(await card.locator('.rdv-term-list b').innerText(),term);
+     }
+     scenario('remove_rules');
+     console.log('RULES_OUTLOOK_BOTH_AND_SECONDARY_DAV_SCOPE_MOBILE_OK');
+   }
   }
   assert.deepEqual(errors,[]);
   const broken=await page.context().newPage();

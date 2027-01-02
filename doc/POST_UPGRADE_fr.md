@@ -1,3 +1,11 @@
+## Version 43 · Règles de disponibilité et mots-clés
+
+Dans **Paramètres → Intégrations**, suivez **Disponibilités et mots-clés** sur la carte Outlook ou Baïkal. Choisissez le calendrier et vérifiez le nom de l’organisateur. Pour Outlook et Baïkal secondaire, validez un changement d’organisateur avec **Afficher**. Le formulaire est déplié pour chaque calendrier connecté. Le lien **Santé des calendriers** rejoint la carte correspondante et ouvre ses règles. Le tableau de bord conserve les indicateurs de supervision.
+
+Entrez une expression par ligne, puis choisissez la correspondance par mot entier ou titre exact. **Prévisualiser** relit la source sans appliquer le changement. **Enregistrer les règles** enregistre uniquement pour la connexion affichée. Les mots-clés enregistrés sont visibles dans les deux écrans. Une autre occupation sur la même plage reste prioritaire. L’option d’affichage dans l’agenda interne concerne le mot-clé et la plage, sans révéler le titre de l’événement.
+
+Le mode de lecture des trois abonnements en lecture seule se règle séparément avec **Enregistrer le mode**. Enregistrez une modification avant de changer de formulaire. Le calendrier Baïkal principal conserve sa vérification stricte. La mise à jour depuis la version 42 ne nécessite aucune nouvelle migration et conserve les règles enregistrées et les minuteurs.
+
 ## Version 42 · Tableau de bord
 
 Dans l’administration, ouvrez **Tableau de bord**, choisissez un organisateur, puis un service, une date et une heure. **Analyser** étudie une nouvelle réservation publique et les sept jours à partir de cette date. La fiche de rendez-vous propose aussi **Diagnostic du créneau** dans un onglet séparé. Le contrôle utilise la durée du service et inclut le rendez-vous en cours d’édition. Il ne valide aucune réservation. Le contrôle définitif reste celui de l’enregistrement.
