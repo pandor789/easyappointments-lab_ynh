@@ -90,21 +90,31 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
      return label.bottom<=edit.top && edit.width>sheet.clientWidth*.75 && edit.left>=0 && edit.right<=innerWidth+1;
    })));
    if(w===1440){
-     await contents.first().fill('Essai technique 34');
+     await contents.first().click();
+     await page.keyboard.press('Control+a');
+     await page.keyboard.type('Essai technique 34');
+     await contents.first().blur();
      await page.check('#display-cookie-notice');
      const [answer]=await Promise.all([page.waitForResponse(r=>r.url().includes('legal_settings/save')),page.click('#save-settings')]);
      assert(answer.ok());
      const sent=new URLSearchParams(answer.request().postData());
-     console.log('LEGAL_SAVE',sent.get('legal_settings[1][value]')?.slice(0,70),(await answer.text()).slice(0,130));
+     assert(sent.get('legal_settings[1][value]').includes('Essai technique 34'));
      await page.reload();
    }
    await page.waitForSelector('#save-settings:enabled');
-   console.log('LEGAL_RELOAD',await page.evaluate(()=>vars('legal_settings').find(x=>x.name==='cookie_notice_content')?.value?.slice(0,70)));
    assert((await contents.first().innerText()).includes('Essai technique 34'));
    assert(await page.isChecked('#display-cookie-notice'));
    console.log('LEGAL_EDITOR_OK',w);
   }
   assert.deepEqual(errors,[]);
+  const broken=await page.context().newPage();
+  await broken.route('**/assets/js/utils/calendar_default_view.js*',r=>r.abort());
+  await broken.goto(base+'calendar');
+  await broken.waitForSelector('#rdv-calendar-loading a[href*="caldav_settings"]',{timeout:4500});
+  assert.equal(await broken.locator('.fc-dayGridMonth-view').count(),0);
+  await broken.click('#rdv-calendar-loading a[href*="view=list"]');
+  await broken.waitForSelector('#rdv-list',{timeout:4500});
+  console.log('CALENDAR_SCRIPT_FAILURE_FALLBACK_OK');
  }catch(e){console.error(e.message.slice(0,420),page.url(),await page.locator('#rdv-slots').allTextContents(),(await page.locator('body').innerText()).slice(0,540));process.exitCode=1}
  finally{await browser.close()}
 })();

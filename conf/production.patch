@@ -1373,7 +1373,7 @@
                          <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
                              <span id="baikal-status" class="badge text-bg-secondary"><?= $t('État inconnu', 'Status unknown') ?></span>
 +                            <strong id="baikal-worker" class="badge text-bg-secondary" aria-live="polite"></strong>
-+                            <a class="small" href="<?= e(site_url('mail_center')) ?>"><?= $t('Tâches automatiques', 'Automatic tasks') ?></a>
++                            <a class="small" href="<?= e(site_url('mail_center').'#rdv-jobs') ?>"><?= $t('Tâches automatiques', 'Automatic tasks') ?></a>
 +                            <span id="baikal-tick" class="small text-muted"></span>
                              <span id="baikal-current-url" class="text-muted small text-break"></span>
                          </div>
@@ -1535,7 +1535,7 @@
              <details class="layer-help"><summary><?= $t('À propos des filtres', 'About filters') ?></summary><div class="small text-muted"><?= $t('Les cases modifient uniquement l’affichage. Les indisponibilités de toutes les sources restent prises en compte pour les réservations.', 'Checkboxes change visibility only. Availability still accounts for every source.') ?></div></details>
          </section>
      <?php endif; ?>
-@@ -159,8 +172,8 @@
+@@ -159,11 +172,21 @@
              <?= config('language') === 'french' ? ' conflit(s) CalDAV à traiter' : ' CalDAV conflict(s) to review' ?>
          </summary>
          <p class="mt-2 mb-1"><?= config('language') === 'french'
@@ -1546,6 +1546,19 @@
          <ul class="mb-0" id="caldav-conflict-list"></ul>
      </details>
  
++    <?php if (vars('calendar_view') === CALENDAR_VIEW_DEFAULT): ?>
++        <div id="rdv-calendar-loading" role="status" class="alert alert-light border mt-2">
++            <?= $t('Chargement de l’agenda… Si la grille ne s’affiche pas, ouvrez la liste des rendez-vous.',
++                'Loading calendar… If the grid does not appear, open the appointment list.') ?>
++            <a class="ms-1" href="<?= e(site_url('calendar?view=list')) ?>"><?= $t('Ouvrir la liste','Open list') ?></a>
++            <?php if (can('edit', PRIV_SYSTEM_SETTINGS) && can('edit', PRIV_USERS)): ?>
++                <a class="ms-2" href="<?= e(site_url('caldav_settings')) ?>"><?= $t('État de Baïkal','Baikal status') ?></a>
++            <?php endif; ?>
++        </div>
++    <?php endif; ?>
+     <div id="calendar">
+         <!-- Dynamically Generated Content -->
+     </div>
 --- a/application/views/pages/general_settings.php
 +++ b/application/views/pages/general_settings.php
 @@ -163,7 +163,7 @@
@@ -2633,7 +2646,15 @@
              },
              buttonText: {
                  today: lang('today'),
-@@ -1489,14 +1571,15 @@
+@@ -1472,6 +1554,7 @@
+         });
+ 
+         fullCalendar.render();
++        document.getElementById('rdv-calendar-loading')?.remove();
+ 
+         $calendar.data('fullCalendar', fullCalendar);
+ 
+@@ -1489,14 +1572,15 @@
  
          addEventListeners();
  

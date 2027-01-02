@@ -25,6 +25,12 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
   const [sync]=await Promise.all([page.waitForResponse(r=>r.url().includes('caldav/sync')),page.click('#trigger-sync')]);
   assert.equal((await sync.json()).success,true);
   await page.waitForSelector('.fc-layer-baikal');
+  assert.equal(await page.locator('#rdv-calendar-loading').count(),0);
+  await page.goto(base+'caldav_settings');
+  await page.waitForSelector('#baikal-worker');
+  assert.match(await page.innerText('#baikal-worker'),/activée|enabled/);
+  assert.notEqual(await page.innerText('#baikal-last-success'),'—');
+  assert.notEqual(await page.innerText('#baikal-tick'),'');
   assert.deepEqual(errors,[]);
   console.log('CONNECTED_VIEW_AND_SYNC_BUTTON_OK');
  }catch(e){console.error(e.message.slice(0,400),page.url(),(await page.locator('body').innerText()).slice(0,610));process.exitCode=1}
