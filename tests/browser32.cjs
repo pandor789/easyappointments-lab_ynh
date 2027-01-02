@@ -53,6 +53,12 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
    assert(!await page.locator('#rdv-custom-fields').evaluate(e=>e.open));
    await page.click('#rdv-custom-fields summary');
    await page.waitForSelector('#custom-field-1');
+   await page.check('#display-custom-field-1');
+   await page.fill('#custom-field-1','Organisation');
+   await page.click('#rdv-custom-fields summary');
+   assert((await page.innerText('#rdv-field-names')).includes('Organisation'));
+   assert(!/^0 /.test(await page.innerText('#rdv-field-count')));
+   console.log('FIELD_SUMMARY_OK',w);
    await page.goto(base+'outlook_settings?slot=dav2');await page.waitForSelector('#dav-url');
    await page.goto(base+'outlook_settings?slot=outlook2');await page.waitForSelector('#outlook-ics-url');
    console.log('SOURCE_FORMS_OK',w);

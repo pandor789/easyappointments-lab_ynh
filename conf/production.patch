@@ -158,7 +158,7 @@
              'default_timezone' => setting('default_timezone'),
          ]);
  
-@@ -389,18 +389,61 @@
+@@ -389,18 +389,84 @@
  
              $appointment_id = request('appointment_id');
  
@@ -211,6 +211,26 @@
 +                $now = new DateTimeImmutable('now',$zone);
 +                $first = max($from,$now);
 +                $date = $first->setTime(0,0);
++                // One bounded CalDAV read for the whole search, never one per candidate.
++                $busy=[];
++                if ($seconds<86400 && !empty($provider['settings']['caldav_sync'])) {
++                    $this->load->library('caldav_sync');
++                    $entry=$id ? Caldav_journal::row($provider,$id) : null;
++                    $own=($entry['ownership']??'')==='owned' ? $entry['uid'] : null;
++                    $events=$this->caldav_sync->get_sync_events($provider,$date->format('Y-m-d H:i:s'),
++                        $date->modify('+32 days')->format('Y-m-d H:i:s'));
++                    foreach ($events as $event) {
++                        if ($event['id']===$own || $event['status']==='CANCELLED' ||
++                            strcasecmp($event['transparency']??'OPAQUE','TRANSPARENT')===0 ||
++                            $event['start_datetime'] >= $event['end_datetime']) continue;
++                        $busy[]=[$event['start_datetime'],$event['end_datetime']];
++                        if ($event['start_datetime']<$end && $event['end_datetime']>$start) {
++                            $result['conflict']=true;
++                            $result['override']=false;
++                            $result['message']='Ce créneau est occupé dans Caldav_Baïkal.';
++                        }
++                    }
++                }
 +                for ($d=0;$d<31 && $seconds<86400;$d++,$date=$date->modify('+1 day')) {
 +                    $day=$date->format('Y-m-d');
 +                    $hours=$this->availability->get_available_hours($day,$service,$provider,$id);
@@ -222,6 +242,9 @@
 +                        if ($when->getOffset()!==$finish->getOffset()) continue;
 +                        $begin=$when->format('Y-m-d H:i:s');
 +                        $stop=$finish->format('Y-m-d H:i:s');
++                        foreach ($busy as [$a,$b]) {
++                            if ($a<$stop && $b>$begin) continue 2;
++                        }
 +                        if ($this->appointments_model->has_provider_conflict($provider_id,$begin,$stop,$id)) continue;
 +                        $result['suggestions'][]=['start'=>$begin,'end'=>$stop];
 +                        if (count($result['suggestions'])===3) break 2;
@@ -277,7 +300,7 @@
          $this->output->set_header('Cache-Control: no-store, private');
          $this->output->set_header('Referrer-Policy: no-referrer');
          $this->load->model('providers_model');
-@@ -47,7 +57,7 @@
+@@ -47,15 +57,15 @@
          if ($selected && !in_array($selected, array_column($providers, 'id'), true)) {
              show_error('Forbidden', 403);
          }
@@ -285,8 +308,9 @@
 +        $status = $selected ? ($this->store)::status($this->provider($selected)) : ['enabled' => false, 'fresh' => false];
          $user = session('user_id');
          html_vars([
-             'page_title' => 'Outlook / ICS',
-@@ -55,7 +65,7 @@
+-            'page_title' => 'Outlook / ICS',
++            'page_title' => $this->slot==='dav2' ? 'Caldav_Baïkal 2' : 'Outlook / ICS',
+             'active_menu' => PRIV_SYSTEM_SETTINGS,
              'user_display_name' => $this->accounts->get_user_display_name($user),
              'privileges' => $this->roles_model->get_permissions_by_slug(session('role_slug')),
              'outlook_providers' => $providers,
@@ -1524,7 +1548,49 @@
          const refreshMeeting = () => {
              const mode = vars('miro_modes')?.[$selectService.val()];
              const visible = ['choice','video'].includes(mode) && !$appointmentMeetingLink.val();
-@@ -397,32 +440,31 @@
+@@ -346,27 +389,20 @@
+             // does not commit to it for an appointment that might never be created.
+             const promptNotifyUsersAndSave = (forceSave) => {
+                 const save = (notifyUsers) => {
+-                    if (forceSave) {
+-                        App.Http.Calendar.saveAppointment(
+-                            appointment,
+-                            customer,
+-                            successCallback,
+-                            errorCallback,
+-                            notifyUsers,
+-                            true,
+-                        );
+-
+-                        return;
+-                    }
+-
+-                    // No conflict was reported, but another user might have booked the slot in the meanwhile.
+-                    App.Http.Calendar.saveAppointmentWithConflictHandling(
+-                        appointment,
+-                        customer,
+-                        successCallback,
+-                        errorCallback,
+-                        notifyUsers,
+-                    );
++                    // Recheck the latest availability if the final write loses a race.
++                    App.Http.Calendar.saveAppointment(appointment, customer, (response) => {
++                        if (response?.success) return successCallback(response);
++                        if (!response?.conflict || !unchanged()) return errorCallback();
++                        App.Http.Calendar.checkProviderConflict({...appointment, suggest:true}, data => {
++                            if (!unchanged()) return;
++                            if (!data.conflict) {
++                                data.conflict=true;
++                                data.message='La disponibilité a changé. Vérifiez le créneau et enregistrez à nouveau.';
++                                data.override=false;
++                            }
++                            conflictCallback(data);
++                        }, errorCallback);
++                    }, errorCallback, notifyUsers, forceSave);
+                 };
+ 
+                 if (typeof afterSilentSave === 'function' && isUpdate) {
+@@ -397,32 +433,31 @@
  
              // Prompt for a conflicting event first, so that the user does not answer the notification question for an
              // appointment that will not be created after all.
@@ -1575,7 +1641,7 @@
              };
  
              App.Http.Calendar.checkProviderConflict(appointment, conflictCallback, errorCallback);
-@@ -696,7 +738,7 @@
+@@ -696,7 +731,7 @@
              $address.val('');
              $city.val('');
              $zipCode.val('');
@@ -1584,7 +1650,7 @@
              $timezone.val(vars('default_timezone'));
              $customerNotes.val('');
              $customField1.val('');
-@@ -722,7 +764,7 @@
+@@ -722,7 +757,7 @@
          const defaultStatusValue = $appointmentStatus.find('option:first').val();
          $appointmentStatus.val(defaultStatusValue);
  

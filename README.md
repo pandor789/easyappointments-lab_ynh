@@ -1,6 +1,6 @@
 # Gestionnaire de RDV · OWAVI · 1.6.1~ynh32
 
-Paquet YunoHost pour **rdv.owavi.com** uniquement. Cette branche de production reprend l’[application validée](https://github.com/pandor789/easyappointments/tree/f0421981d1528a110fee5c33e5b74960cec27c0d) et l’archive contrôlée par SHA-256 du LAB. Le correctif dans `conf/production.patch` sépare l’identité de messagerie, le calendrier d’abonnement et les libellés. Le code de réservation, les modèles de courriel, les protections CalDAV et le schéma de base restent communs.
+Paquet YunoHost pour **rdv.owavi.com** uniquement. Cette branche de production reprend l’[application validée](https://github.com/pandor789/easyappointments/tree/f0421981d1528a110fee5c33e5b74960cec27c0d) et l’archive contrôlée par SHA-256 du LAB. Le correctif dans `conf/production.patch` sépare l’identité de messagerie, le calendrier d’abonnement et les libellés. La version de production ajoute la migration 079 pour les deux abonnements supplémentaires, la présentation compacte et la recherche de créneaux.
 
 | Ressource | Production | LAB |
 |---|---|---|
@@ -11,6 +11,18 @@ Paquet YunoHost pour **rdv.owavi.com** uniquement. Cette branche de production r
 | Dépôt de configuration SMTP | /etc/owavirdv | /etc/easyappointments-lab |
 
 Les calendriers et les boîtes de réception restent des ressources extérieures. Deux applications isolées peuvent agir sur les mêmes données si elles reçoivent les mêmes accès.
+
+## Mise à jour depuis la production 31
+
+Vérifiez que l’application installée est bien **owavirdv** sur **rdv.owavi.com**. La commande suivante crée une sauvegarde avant de lancer la mise à jour.
+
+```bash
+sudo yunohost backup create --apps owavirdv &&
+sudo yunohost app upgrade owavirdv -u https://github.com/pandor789/easyappointments-lab_ynh/tree/production-owavirdv-ynh32 &&
+sudo yunohost app info owavirdv
+```
+
+Le français et l’affichage 24 h deviennent les valeurs par défaut. Les nouveaux abonnements sont facultatifs. Conservez les réglages existants et suivez le [contrôle après mise à jour](doc/POST_UPGRADE_fr.md). Les instructions de première installation ne concernent pas les mises à jour.
 
 ## Première installation privée
 

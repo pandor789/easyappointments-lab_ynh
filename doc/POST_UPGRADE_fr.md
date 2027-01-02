@@ -1,3 +1,9 @@
 Les calendriers déjà connectés restent en place. Dans Intégrations, choisissez un organisateur puis un abonnement Outlook 1 ou 2, ou ajoutez le calendrier Caldav_Baïkal secondaire avec son URL complète. Seul l’agenda CalDAV principal reçoit les rendez-vous. La lecture secondaire dépend de la tâche Baïkal. Les abonnements ICS dépendent de la tâche Outlook. Vérifiez le dernier relevé de chaque source. Une source activée dont le relevé ne peut être confirmé protège les disponibilités.
 
 La vue Mois est prioritaire. La vue 2 mois avance d’un mois à la fois. Dans la vue Jour, le défilement donne accès aux 24 heures. Les cases de l’agenda ne changent que l’affichage. La rubrique Origine à vérifier indique des plages enregistrées, sans dévoiler leur contenu. Aucune suppression automatique. Les propositions de créneaux dans l’éditeur ne réservent rien avant validation.
+
+Dans chaque agenda, vérifiez les noms des sources et le fuseau. Dans le planning de travail, 06 h 00 et 18 h 00 restent deux heures différentes. Le passage au format 24 h ne déplace aucun rendez-vous.
+
+Pour le calendrier secondaire, saisissez l’URL HTTPS complète de la collection, différente de celle du calendrier principal. Utilisez de préférence un compte disposant de la lecture seule sur cette collection. Le Gestionnaire utilise uniquement PROPFIND et REPORT sur cet abonnement. Les trois sources en lecture seule couvrent les 90 prochains jours à partir de minuit. Un relevé de plus de 20 minutes ou une date hors couverture ne permet pas de confirmer la disponibilité.
+
+Si une disponibilité manque, sélectionnez l’organisateur et la période. Dépliez « Origine à vérifier » et relevez le numéro, la plage et le motif. Une ligne d’indisponibilité enregistrée peut bloquer son créneau, même masquée. Une ancienne association conservée dans le journal ne suffit pas à elle seule. En cas de blocage général, vérifiez aussi les synchronisations en attente et la fraîcheur des relevés.
