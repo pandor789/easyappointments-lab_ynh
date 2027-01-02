@@ -1,3 +1,15 @@
+## Version 45 · Disponibilités dans le calendrier
+
+Aucune nouvelle migration depuis la version 44. La recherche est fermée par défaut. Elle ne modifie ni les règles de réservation ni les calendriers.
+
+1. Dans **Calendrier**, sélectionnez un organisateur, puis **Disponibilités** et un service public. Sa durée est indiquée. Les heures sont celles de l’organisateur.
+2. Choisissez la vue actuelle ou les quatorze jours à partir d’aujourd’hui. Pour limiter la recherche aux matinées hors mercredi, choisissez **Avant 12 h**, ouvrez **Jours retenus** et décochez **Mer**. Les trois premiers départs répondent aux filtres, même si la période de quatorze jours dépasse le mois affiché.
+3. En vue mensuelle ou sur deux mois, le nombre indique les départs possibles. Deux départs peuvent se chevaucher. Un zéro signale qu’aucun départ ne correspond. Un point d’interrogation indique une disponibilité incertaine. Cliquez sur le nombre ou le point d’interrogation pour afficher le détail. En semaine et en journée, le vert couvre la durée cumulée des créneaux proposés. Consultez le détail pour les heures de départ exactes.
+4. Cliquez sur **Diagnostic**, choisissez la date et l’heure, puis **Analyser**. Les autres départs du diagnostic se basent sur les sept jours à partir de la date examinée, indépendamment des filtres. **Analyser le créneau** fonctionne aussi dans le formulaire. Le calcul simule une nouvelle réservation publique de la durée du service. En modification, le rendez-vous existant compte encore. Pour un déplacement ou une durée personnalisée, utilisez **Créneaux libres** dans le formulaire.
+5. Cliquez sur une proposition pour préremplir le formulaire si vous avez le droit de créer un rendez-vous. La vue est conservée. L’enregistrement reste manuel et soumis aux contrôles habituels.
+
+La lecture consulte Baïkal principal et les relevés des abonnements selon leur politique de validité. Masquer un calendrier ne libère aucune plage. Le relevé affiché expire après cinq minutes. **Actualiser** relance la vérification. Les noms des sources et les motifs de blocage sont affichés sans les titres externes. Le diagnostic reste indicatif et ne réserve aucune place.
+
 ## Version 44 · Planning avancé
 
 La migration 085 crée une table vide. Les réglages de réservation actuels, les exceptions du planning de travail, les rendez-vous et les connexions restent en place. Tant que vous ne confirmez aucune règle, aucune limite supplémentaire ne s’applique.

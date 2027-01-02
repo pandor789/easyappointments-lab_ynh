@@ -116,7 +116,7 @@
  $config['version'] = '1.6.1'; // This must be changed manually.
  
 -$config['lab_version'] = $config['version'] . '~ynh31';
-+$config['lab_version'] = $config['version'] . '~ynh44';
++$config['lab_version'] = $config['version'] . '~ynh45';
  
  $config['url'] = Config::BASE_URL;
  
@@ -401,7 +401,64 @@
              'default_timezone' => setting('default_timezone'),
          ]);
  
-@@ -363,6 +363,29 @@
+@@ -335,6 +335,56 @@
+         }
+     }
+ 
++    /** Calendar overlay and inline diagnostics use the same public-booking checks as the dashboard. */
++    public function smart_slots(): void
++    {
++        method('get');
++        $this->output->set_header('Cache-Control: no-store, private');
++        $id=filter_var($_GET['provider_id']??null,FILTER_VALIDATE_INT);
++        if (!session('user_id') || cannot('view',PRIV_APPOINTMENTS) || !$id || $id<1 ||
++            !in_array(session('role_slug'),[DB_SLUG_ADMIN,DB_SLUG_PROVIDER,DB_SLUG_SECRETARY],true) ||
++            !can_manage_provider($id)) {
++            json_response(['success'=>false],403); return;
++        }
++        try {
++            require_once APPPATH.'libraries/Rdv_diagnostic.php';
++            $sid=filter_var($_GET['service_id']??null,FILTER_VALIDATE_INT);
++            $day=$_GET['day']??null;
++            $span=filter_var($_GET['days']??1,FILTER_VALIDATE_INT);
++            if (!$sid || $sid<1 || !is_string($day) || !preg_match('/^[12][0-9]{3}-[0-9]{2}-[0-9]{2}$/D',$day) ||
++                $span<1 || $span>62) throw new InvalidArgumentException();
++            $p=$this->providers_model->find($id);
++            if ((int)$p['id_roles']!==$this->providers_model->get_provider_role_id() ||
++                !empty($p['is_private']) || !in_array($sid,$p['services'])) throw new InvalidArgumentException();
++            $service=null;
++            foreach ($this->services_model->get_available_services(true) as $candidate) {
++                if ((int)$candidate['id']===$sid) { $service=$candidate; break; }
++            }
++            if (!$service) throw new InvalidArgumentException();
++            $this->load->library('availability');
++            $data=['success'=>true,'zone'=>$p['timezone'],'duration'=>(int)$service['duration']];
++            if (($_GET['range']??'')==='next' && !isset($_GET['hour']) && $span===14)
++                $day=(new DateTimeImmutable('today',new DateTimeZone($p['timezone'])))->format('Y-m-d');
++            if (isset($_GET['hour'])) {
++                $hour=$_GET['hour'];
++                if (!is_string($hour) || !preg_match('/^[0-9]{2}:[0-9]{2}$/D',$hour)) throw new InvalidArgumentException();
++                $report=Rdv_diagnostic::inspect($p,$service,$day,$hour);
++                $data['state']=$report['state'];
++                $data['rows']=$report['rows'];
++                $data['next']=array_map(static fn($dt)=>$dt->format('Y-m-d H:i'),$report['suggestions']);
++            } else {
++                $data['days']=Rdv_diagnostic::window($p,$service,$day,$span);
++            }
++            $data['at']=(new DateTimeImmutable('now',new DateTimeZone($p['timezone'])))->format('H:i');
++            json_response($data);
++        } catch (InvalidArgumentException $e) {
++            json_response(['success'=>false],422);
++        } catch (Throwable $e) {
++            log_message('error','Calendar analysis failed: '.get_class($e));
++            json_response(['success'=>false],503);
++        }
++    }
++
+     /** List all EA appointments with no date horizon. Scope is checked on every request. */
+     public function provider_agenda(): void
+     {
+@@ -363,6 +413,29 @@
          }
      }
  
@@ -431,7 +488,7 @@
      /**
       * Check whether the provider is already booked for the requested time period.
       *
-@@ -389,18 +412,118 @@
+@@ -389,18 +462,118 @@
  
              $appointment_id = request('appointment_id');
  
@@ -562,7 +619,7 @@
          } catch (Throwable $e) {
              json_exception($e);
          }
-@@ -511,11 +634,13 @@
+@@ -511,11 +684,13 @@
  
                      $slot_provider = $this->providers_model->find((int) $appointment['id_users_provider']);
                      $external_conflict = Caldav_journal::blocksBooking($slot_provider, $appointment);
@@ -578,7 +635,7 @@
                          ]);
                          return;
                      }
-@@ -545,7 +670,7 @@
+@@ -545,7 +720,7 @@
                      $this->appointments_model->optional($appointment, $this->optional_appointment_fields);
  
                      $appointment['id'] = $notify_users ? Appointment_notification_outbox::withIntent('save', $manage_mode, '',
@@ -587,7 +644,7 @@
                  } finally {
                      Caldav_journal::unlock();
                  }
-@@ -593,6 +718,33 @@
+@@ -593,6 +768,33 @@
          } catch (Throwable $e) {
              json_exception($e);
          }
@@ -3418,7 +3475,7 @@
 +}
 --- /dev/null
 +++ b/application/libraries/Rdv_diagnostic.php
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,211 @@
 +<?php defined('BASEPATH') or exit('No direct script access allowed');
 +
 +require_once __DIR__.'/Caldav_journal.php';
@@ -3435,13 +3492,13 @@
 +    }
 +
 +    /** Fetch the primary calendar once for all candidates. Do not retain titles or UIDs. */
-+    private static function primary(array $p,DateTimeImmutable $day): ?array
++    private static function primary(array $p,DateTimeImmutable $day,int $span=7): ?array
 +    {
 +        if (empty($p['settings']['caldav_sync'])) return [];
 +        try {
 +            $ci=get_instance();
 +            $ci->load->library('caldav_sync');
-+            $rows=$ci->caldav_sync->get_sync_events($p,$day->format('Y-m-d H:i:s'),$day->modify('+8 days')->format('Y-m-d H:i:s'));
++            $rows=$ci->caldav_sync->get_sync_events($p,$day->format('Y-m-d H:i:s'),$day->modify('+'.($span+1).' days')->format('Y-m-d H:i:s'));
 +            $rule=Main_title_rules::matcher($p);
 +            $busy=[];
 +            foreach ($rows as $row) {
@@ -3451,6 +3508,56 @@
 +            }
 +            return $busy;
 +        } catch (Throwable $e) { return null; }
++    }
++
++    private static function verified(array $policy,string $ymd,array $service,array $p,?array $primary): array
++    {
++        $ci=get_instance();
++        $tz=new DateTimeZone($p['timezone']);
++        $seconds=new DateInterval('PT'.(int)$service['duration'].'M');
++        if ($primary===null) return [];
++        $hours=array_unique($ci->availability->get_available_hours($ymd,$service,$p,null,$policy));
++        sort($hours,SORT_STRING);
++        $valid=[];
++        foreach ($hours as $h) {
++            $when=new DateTimeImmutable($ymd.' '.$h,$tz);
++            $until=$when->add($seconds);
++            if ($when->format('H:i')!==$h || $until->getOffset()!==$when->getOffset() ||
++                self::intersects($primary,$when->format('Y-m-d H:i:s'),$until->format('Y-m-d H:i:s'))) continue;
++            $valid[]=$h;
++        }
++        return $valid;
++    }
++
++    /** Organizer-local wall times. Keep uncertainty distinct from a fully booked day. */
++    public static function window(array $p,array $service,string $date,int $span): array
++    {
++        $zone=new DateTimeZone($p['timezone']);
++        $first=DateTimeImmutable::createFromFormat('!Y-m-d',$date,$zone);
++        if (!$first || $first->format('Y-m-d')!==$date || $span<1 || $span>62 ||
++            (int)$service['duration']<1 || (int)$service['duration']>=1440) throw new InvalidArgumentException();
++        $today=new DateTimeImmutable('today',$zone);
++        $limit=$today->modify('+'.max(0,(int)setting('future_booking_limit',90)).' days');
++        $from=max($first,$today);
++        $to=min($limit,$first->modify('+'.($span-1).' days'));
++        $policy=Rdv_plan::read((int)$p['id'])['policy'];
++        $primary=$from>$to || Caldav_journal::hasUnsettled($p) ? null :
++            self::primary($p,$from,(int)$from->diff($to)->days+1);
++        $days=[];
++        for ($d=0;$d<$span;$d++) {
++            $day=$first->modify('+'.$d.' days');
++            $ymd=$day->format('Y-m-d');
++            $times=[];
++            if ($day<$today) $state='past';
++            elseif ($day>$limit) $state='limit';
++            elseif ($primary===null || Outlook_calendar_store::dayIntervals($p,$ymd)===null) $state='check';
++            else {
++                $times=self::verified($policy,$ymd,$service,$p,$primary);
++                $state=$times?'ok':'busy';
++            }
++            $days[$ymd]=compact('state','times');
++        }
++        return $days;
 +    }
 +
 +    public static function inspect(array $p,array $service,string $date,string $hour,array $simulation=[],?array $proposal=null): array
@@ -3553,26 +3660,11 @@
 +        $suggestions=[];
 +        $days=[];
 +        $available=false;
-+        $seconds=new DateInterval('PT'.$duration.'M');
-+        $verified=static function(array $policy,string $ymd) use ($ci,$service,$p,$tz,$seconds,$primary): array {
-+            if ($primary===null) return [];
-+            $hours=array_unique($ci->availability->get_available_hours($ymd,$service,$p,null,$policy));
-+            sort($hours,SORT_STRING);
-+            $valid=[];
-+            foreach ($hours as $h) {
-+                $when=new DateTimeImmutable($ymd.' '.$h,$tz);
-+                $until=$when->add($seconds);
-+                if ($when->format('H:i')!==$h || $until->getOffset()!==$when->getOffset() ||
-+                    self::intersects($primary,$when->format('Y-m-d H:i:s'),$until->format('Y-m-d H:i:s'))) continue;
-+                $valid[]=$h;
-+            }
-+            return $valid;
-+        };
 +        for ($d=0;$d<7;$d++) {
 +            $current=$day->modify('+'.$d.' days');
 +            $ymd=$current->format('Y-m-d');
-+            $valid=$verified($active,$ymd);
-+            $kept=$simulate?$verified($proposal,$ymd):$valid;
++            $valid=self::verified($active,$ymd,$service,$p,$primary);
++            $kept=$simulate?self::verified($proposal,$ymd,$service,$p,$primary):$valid;
 +            if (!$d) {
 +                $available=in_array($hour,$valid,true);
 +                if ($simulate) {
@@ -4186,19 +4278,21 @@
      /**
 --- a/application/views/components/appointments_modal.php
 +++ b/application/views/components/appointments_modal.php
-@@ -164,6 +164,16 @@
+@@ -164,6 +164,18 @@
                                  <div class="mb-3">
                                      <label for="end-datetime" class="form-label"><?= lang('end_date_time') ?></label>
                                      <input id="end-datetime" class="required form-control">
 +                                    <div class="rdv-fast">
 +                                        <button type="button" class="btn btn-sm btn-light" data-rdv-shift="-15" aria-label="Avancer de quinze minutes">−15 min</button>
 +                                        <button type="button" class="btn btn-sm btn-light" data-rdv-shift="15" aria-label="Décaler de quinze minutes">+15 min</button>
++                                        <button type="button" class="btn btn-sm btn-outline-primary" id="rs-inspect" hidden>Analyser le créneau</button>
 +                                        <button type="button" class="btn btn-sm btn-outline-primary" id="rdv-find">Créneaux libres</button>
 +                                        <?php if (session('role_slug')===DB_SLUG_ADMIN && can('edit',PRIV_SYSTEM_SETTINGS) && can('edit',PRIV_USERS) && can('view',PRIV_APPOINTMENTS)): ?>
 +                                        <a class="btn btn-sm btn-link" target="_blank" rel="noopener" id="rdv-explain"
-+                                            href="<?= e(site_url('rdv_board').'#diagnostic') ?>">Diagnostic du créneau</a>
++                                            href="<?= e(site_url('rdv_board').'#diagnostic') ?>">Diagnostic complet ↗</a>
 +                                        <?php endif; ?>
 +                                    </div>
++                                    <div class="rs-report" id="rs-inline" role="status"></div>
 +                                    <div id="rdv-slots" role="status" aria-live="polite"></div>
                                  </div>
  
@@ -4644,8 +4738,13 @@
                              <div class="col-md-6">
 --- a/application/views/pages/calendar.php
 +++ b/application/views/pages/calendar.php
-@@ -98,7 +98,7 @@
+@@ -96,9 +96,12 @@
+         <?php $t = static fn($fr, $en) => config('language') === 'french' ? $fr : $en; ?>
+         <section id="layer-strip" class="border rounded px-3 py-2 mb-3" aria-labelledby="calendar-layers-heading">
              <div class="d-flex flex-wrap gap-3 align-items-center">
++                <button type="button" class="btn btn-sm btn-outline-primary" id="rs-toggle" aria-controls="rdv-smart" aria-expanded="false" hidden>
++                    <i class="fas fa-calendar-check me-1" aria-hidden="true"></i> Disponibilités
++                </button>
                  <label class="scale-label" for="calendar-scale">
                      <select class="form-select form-select-sm" id="calendar-scale" aria-label="<?= $t('Échelle horaire','Time scale') ?>">
 -                        <option value="day"><?= $t('Journée · 7 h – 21 h', 'Day · 07–21') ?></option>
@@ -4653,7 +4752,7 @@
                          <option value="all"><?= $t('24 heures','24 hours') ?></option>
                          <option value="detail"><?= $t('Détail · 15 min','Detail · 15 min') ?></option>
                      </select>
-@@ -106,19 +106,31 @@
+@@ -106,19 +109,31 @@
                  <strong id="calendar-layers-heading" class="visually-hidden"><?= $t('Calendriers affichés', 'Displayed calendars') ?></strong>
                  <label class="form-check form-check-inline mb-0 d-flex gap-2 align-items-center">
                      <input type="checkbox" class="form-check-input calendar-layer-toggle mt-0" id="calendar-layer-ea" value="easyappointments" checked>
@@ -4689,7 +4788,7 @@
                  </label>
                  <?php if (can('edit', PRIV_SYSTEM_SETTINGS) && can('edit', PRIV_USERS)): ?>
              <?php if (session('role_slug')===DB_SLUG_ADMIN && can('view', PRIV_CUSTOMERS)): ?>
-@@ -130,6 +142,13 @@
+@@ -130,6 +145,42 @@
                  <?php endif; ?>
              </div>
              <div id="calendar-layers-status" role="status" aria-live="polite" class="small text-muted mt-2"></div>
@@ -4700,10 +4799,39 @@
 +                <p class="my-2">Libérer retire uniquement ce blocage local. Les autres indisponibilités restent actives. Vous pouvez rétablir le blocage ici.</p>
 +                <ul class="list-unstyled mb-0"></ul>
 +            </details>
++            <section id="rdv-smart" aria-label="Disponibilités de réservation" hidden>
++                <div class="rs-line">
++                    <label>Service<select id="rs-service" class="form-select form-select-sm"></select></label>
++                    <label>Période<select id="rs-period" class="form-select form-select-sm">
++                        <option value="view">Vue actuelle</option><option value="14">14 prochains jours</option>
++                    </select></label>
++                    <label>Départs<select id="rs-time" class="form-select form-select-sm">
++                        <option value="">Tous</option><option value="am">Avant 12 h</option><option value="pm">Dès 12 h</option>
++                    </select></label>
++                    <button type="button" id="rs-refresh" class="btn btn-sm btn-outline-primary">Actualiser</button>
++                </div>
++                <details id="rs-week"><summary>Jours retenus · 7/7</summary>
++                    <?php foreach (['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'] as $index=>$dayName): ?>
++                        <label><input type="checkbox" checked value="<?= $index+1 ?>"> <?= $dayName ?></label>
++                    <?php endforeach; ?>
++                </details>
++                <div id="rs-status" role="status" aria-live="polite"></div>
++                <div id="rs-quick" class="rs-options"></div>
++                <div id="rs-detail" hidden>
++                    <div class="rs-line">
++                        <label>Jour<input id="rs-date" class="form-control form-control-sm" type="date"></label>
++                        <label>Heure<input id="rs-hour" class="form-control form-control-sm" type="time" value="10:00"></label>
++                        <button type="button" id="rs-analyze" class="btn btn-sm btn-primary">Analyser</button>
++                        <button type="button" id="rs-close" class="btn btn-sm btn-light">Fermer le détail</button>
++                    </div>
++                    <div id="rs-report" class="rs-report" role="status"></div>
++                    <div id="rs-hours" class="rs-options"></div>
++                </div>
++            </section>
              <details class="layer-help"><summary><?= $t('À propos des filtres', 'About filters') ?></summary><div class="small text-muted"><?= $t('Les cases modifient uniquement l’affichage. Les indisponibilités de toutes les sources restent prises en compte pour les réservations.', 'Checkboxes change visibility only. Availability still accounts for every source.') ?></div></details>
          </section>
      <?php endif; ?>
-@@ -159,11 +178,21 @@
+@@ -159,11 +210,21 @@
              <?= config('language') === 'french' ? ' conflit(s) CalDAV à traiter' : ' CalDAV conflict(s) to review' ?>
          </summary>
          <p class="mt-2 mb-1"><?= config('language') === 'french'
@@ -4727,6 +4855,14 @@
      <div id="calendar">
          <!-- Dynamically Generated Content -->
      </div>
+@@ -201,6 +262,7 @@
+ <script src="<?= asset_url('assets/vendor/fullcalendar-moment/index.global.min.js') ?>"></script>
+ <script src="<?= asset_url('assets/vendor/jquery-jeditable/jquery.jeditable.min.js') ?>"></script>
+ <script src="<?= asset_url('assets/js/utils/ui.js') ?>"></script>
++<script src="<?= e(asset_url('assets/js/pages/rdv_smart.js',null,false)) ?>"></script>
+ <script src="<?= asset_url('assets/js/utils/calendar_default_view.js') ?>"></script>
+ <script src="<?= asset_url('assets/js/utils/calendar_event_popover.js') ?>"></script>
+ <script src="<?= asset_url('assets/js/http/calendar_http_client.js') ?>"></script>
 --- /dev/null
 +++ b/application/views/pages/calendar_health.php
 @@ -0,0 +1,51 @@
@@ -5445,7 +5581,7 @@
 +<?php end_section('scripts'); ?>
 --- /dev/null
 +++ b/assets/css/rdv32.css
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,292 @@
 +/* Production 32. Keep input hit areas and tab order intact. */
 +:is(#filter-providers,#filter-admins,#filter-secretaries)>form{display:none!important}
 +.backend-page{--rdv-border:var(--bs-border-color,#dce5ef);font-size:.91rem;line-height:1.42}
@@ -5706,9 +5842,41 @@
 + #rdv-planning #rp-select,#rdv-planning #rp-exception+.rp-fields{grid-template-columns:minmax(0,1fr)}
 + #rdv-planning .btn{min-height:42px}
 +}
++
++/* Optional availability controls live outside the calendar’s event stack. */
++#rs-toggle[aria-expanded=true]{background:var(--bs-primary,#2357a6);color:white}
++#rdv-smart,#rdv-smart *{min-width:0}
++#rdv-smart,.rs-report:not(:empty){border-radius:.8rem;background:var(--bs-tertiary-bg,#f3f7fc);margin:.55rem 0;padding:.65rem .85rem;font-size:.84rem;line-height:1.55;overflow-wrap:anywhere}
++#rdv-smart[hidden],#rdv-smart [hidden],#rs-toggle[hidden],#rs-inspect[hidden]{display:none!important}
++#rdv-smart .rs-line,#rdv-smart .rs-options{display:flex;flex-wrap:wrap;gap:.45rem;align-items:end;justify-content:center}
++#rdv-smart .rs-line label{font-weight:550;max-width:100%;margin:0;text-align:left}
++#rdv-smart .rs-line select{max-width:19rem;width:100%}
++#rdv-smart .rs-line button{min-height:36px}
++#rdv-smart .rs-options{align-items:center;margin-top:.35rem}
++#rs-hours{max-height:9.5rem;overflow:auto}
++#rs-week,#rs-status{margin-top:.4rem;text-align:center}
++#rs-week label{padding:.37rem}
++#rs-week summary,.rs-report summary{cursor:pointer;color:var(--bs-link-color,#1953a8)}
++.rs-report:not(:empty){border:1px solid var(--rdv-border,#ccdbee);border-left:4px solid #76889b;text-align:left}
++.rs-report[data-state=check]{border-left-color:#c2821a}
++.rs-report[data-state=ok]{border-left-color:#087a58}
++#calendar .rdv-available{background:#39c38d!important;opacity:.23;pointer-events:none!important}
++#calendar .rs-count{border:0;border-radius:.5rem;line-height:1.1;font-family:inherit;font-weight:600;font-size:.76rem;min-height:24px;min-width:26px;margin:2px auto 0 2px;padding:1px 5px;cursor:pointer}
++#calendar .rs-count:is(:hover,:focus-visible){outline:2px solid #2966b6}
++#calendar .rs-check{color:#784508;background:#ffeac2}
++#calendar .rs-none{color:#516070;background:#edf1f6}
++#calendar .rs-free{color:#005341;background:#c9f5e3}
++@media(max-width:680px){
++ #rdv-smart .rs-line{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
++ #rdv-smart .rs-line:first-child>:is(:first-child,:last-child){grid-column:1/-1}
++ #rdv-smart .rs-line select{max-width:100%}
++ #rdv-smart .btn{min-height:40px;white-space:normal}
++ #calendar .fc-daygrid-day-top:has(.rs-count){flex-wrap:wrap}
++ #calendar .rs-count{margin:1px auto;padding:1px 3px}
++}
 --- a/assets/js/components/appointments_modal.js
 +++ b/assets/js/components/appointments_modal.js
-@@ -224,7 +224,81 @@
+@@ -224,7 +224,86 @@
          };
      }
  
@@ -5717,6 +5885,7 @@
 +        App.Utils.UI.setDateTimePickerValue($startDatetime,start.toDate());
 +        App.Utils.UI.setDateTimePickerValue($endDatetime,end.toDate());
 +        $('#rdv-slots').empty();
++        window.RdvSmart?.clearInline();
 +    };
 +    function offerTimes(result) {
 +        const panel=$('#rdv-slots').empty();
@@ -5756,7 +5925,11 @@
 +
      function addEventListeners() {
 +        let version=0;
-+        const reset=()=>{version++;$('#rdv-slots').empty();};
++        const reset=()=>{version++;$('#rdv-slots').empty();window.RdvSmart?.clearInline();};
++        if(window.RdvSmart) $('#rs-inspect').prop('hidden',false).on('click',()=>{
++            const start=readMoment($startDatetime);
++            window.RdvSmart.inline($selectProvider.val(),$selectService.val(),start);
++        });
 +        $appointmentsModal.on('show.bs.modal hidden.bs.modal',reset);
 +        $selectService.add($selectProvider).add($startDatetime).add($endDatetime).on('change',reset);
 +        $('[data-rdv-shift]').on('click',function(){
@@ -5790,7 +5963,7 @@
          const refreshMeeting = () => {
              const mode = vars('miro_modes')?.[$selectService.val()];
              const visible = ['choice','video'].includes(mode) && !$appointmentMeetingLink.val();
-@@ -346,27 +420,20 @@
+@@ -346,27 +425,20 @@
              // does not commit to it for an appointment that might never be created.
              const promptNotifyUsersAndSave = (forceSave) => {
                  const save = (notifyUsers) => {
@@ -5832,7 +6005,7 @@
                  };
  
                  if (typeof afterSilentSave === 'function' && isUpdate) {
-@@ -397,32 +464,31 @@
+@@ -397,32 +469,31 @@
  
              // Prompt for a conflicting event first, so that the user does not answer the notification question for an
              // appointment that will not be created after all.
@@ -5883,7 +6056,7 @@
              };
  
              App.Http.Calendar.checkProviderConflict(appointment, conflictCallback, errorCallback);
-@@ -696,7 +762,7 @@
+@@ -696,7 +767,7 @@
              $address.val('');
              $city.val('');
              $zipCode.val('');
@@ -5892,7 +6065,7 @@
              $timezone.val(vars('default_timezone'));
              $customerNotes.val('');
              $customField1.val('');
-@@ -722,7 +788,7 @@
+@@ -722,7 +793,7 @@
          const defaultStatusValue = $appointmentStatus.find('option:first').val();
          $appointmentStatus.val(defaultStatusValue);
  
@@ -6322,6 +6495,256 @@
 +    });
 +    refresh();
 +})();
+--- /dev/null
++++ b/assets/js/pages/rdv_smart.js
+@@ -0,0 +1,247 @@
++/* Read-only organizer overlay. The booking modal remains the sole entry point for saving. */
++window.RdvSmart = (() => {
++    'use strict';
++    const el = id => document.getElementById(id);
++    const ui = key => el('rs-' + key);
++    const fmt = 'YYYY-MM-DD';
++    const label = date => moment.utc(date,fmt).format('DD/MM');
++    const pending = new Map();
++    const error = 'Vérification indisponible. Actualisez ou vérifiez le service public et les calendriers.';
++    let calendar, openForm, providerFilter, panel, snapshot, timer, expiry, frame;
++    const canBook = () => $('#insert-appointment').length && !$('#insert-appointment').is('.disabled,[disabled]');
++    const node = (tag,text,cls='') => {
++        const item = document.createElement(tag);
++        item.className = cls;
++        item.textContent = text;
++        return item;
++    };
++    function button(text,click,cls='btn btn-sm btn-outline-primary') {
++        const item = node('button',text,cls);
++        item.type = 'button';
++        item.addEventListener('click',event=>{event.stopPropagation(); click();});
++        return item;
++    }
++    function cancel(id) {
++        pending.get(id)?.abort();
++        pending.delete(id);
++    }
++    async function read(id,params,success,failure) {
++        cancel(id);
++        const controller = new AbortController();
++        pending.set(id,controller);
++        try {
++            const url = App.Utils.Url.siteUrl('calendar/smart_slots')+'?'+new URLSearchParams(params);
++            const response = await fetch(url,{credentials:'same-origin',cache:'no-store',signal:controller.signal});
++            if (!response.ok) throw Error();
++            const result = await response.json();
++            if (!result.success) throw Error();
++            if (pending.get(id)===controller) success(result);
++        } catch (_) {
++            if (pending.get(id)===controller) failure();
++        } finally {
++            if (pending.get(id)===controller) pending.delete(id);
++        }
++    }
++    function selection() {
++        if (!panel || panel.hidden || !providerFilter() || !ui('service').value) return null;
++        return {pid:el('select-filter-item').value,sid:ui('service').value};
++    }
++    function slot(date,hour,short=false) {
++        const text = (short?'':label(date)+' · ')+hour;
++        if (!canBook()) return node('span',text);
++        const b = button(text,()=>openForm({allDay:false,dateStr:date+'T'+hour}));
++        b.setAttribute('aria-label','Préparer un rendez-vous le '+label(date)+' à '+hour);
++        return b;
++    }
++    function diagnose(id,pid,sid,day,hour) {
++        const box = ui(id);
++        cancel(id);
++        box.removeAttribute('data-state');
++        if (!pid || !sid || !day || !hour) {
++            box.textContent = 'Sélectionnez un service, un organisateur, une date et une heure.';
++            return;
++        }
++        box.textContent = 'Vérification…';
++        read(id,{provider_id:pid,service_id:sid,day,hour},result=>{
++            box.dataset.state = result.state;
++            const state = {ok:'Proposé',busy:'Non proposé',check:'À vérifier'}[result.state];
++            box.replaceChildren(node('strong',state+' · '+label(day)+' à '+hour+' · '+result.zone));
++            box.append(node('div','Nouvelle réservation publique de '+result.duration+' min, rendez-vous existants inclus.'));
++            const more = node('details','');
++            more.append(node('summary','Détail des contrôles'));
++            for (const row of result.rows) {
++                const line = node('div',row.label+' · '+row.detail);
++                (row.state==='ok'?more:box).append(line);
++            }
++            box.append(more);
++            if (id==='report') {
++                const choices = node('div','','rs-options');
++                if (result.state==='ok') choices.append(slot(day,hour));
++                else if (result.next.length) {
++                    choices.append(node('span','Autres départs hors filtres'));
++                    for (const value of result.next) choices.append(slot(...value.split(' ')));
++                }
++                box.append(choices);
++            }
++        },()=>{box.textContent=error;});
++    }
++    function clearInline() {
++        cancel('inline');
++        const box = ui('inline');
++        if (box) {box.replaceChildren();box.removeAttribute('data-state');}
++    }
++    function inline(pid,sid,start) {
++        diagnose('inline',pid,sid,start.isValid()?start.format(fmt):'',start.format('HH:mm'));
++    }
++    function clearReport() {
++        cancel('report');
++        ui('report').replaceChildren();
++        ui('report').removeAttribute('data-state');
++    }
++    function clearPaint() {
++        calendar.getEventSourceById('rdv-open-source')?.remove();
++        document.querySelectorAll('#calendar .rs-count').forEach(b=>b.remove());
++    }
++    function invalidate() {
++        clearTimeout(timer);
++        clearTimeout(expiry);
++        cancel('range');
++        clearReport();
++        snapshot=null;
++        ui('quick').replaceChildren();
++        ui('detail').hidden=true;
++        ui('hours').replaceChildren();
++        clearPaint();
++    }
++    function matches(day) {
++        return ui('week').querySelector('input[value="'+moment.utc(day,fmt).isoWeekday()+'"]').checked;
++    }
++    function times(day) {
++        const filter=ui('time').value;
++        return (snapshot.days[day]?.times||[]).filter(t=>matches(day) && (!filter || (t<'12:00')===(filter==='am')));
++    }
++    function detail(day,focus=true) {
++        clearReport();
++        ui('detail').hidden=false;
++        ui('date').value=day;
++        const slots=times(day);
++        const row=snapshot.days[day];
++        ui('hours').replaceChildren();
++        if (slots.length) ui('hours').append(...slots.map(h=>slot(day,h,true)));
++        else ui('hours').textContent=!row?'Hors de la période affichée. Utilisez Analyser.':
++            row.state==='check'?'Disponibilités à vérifier.':'Aucun départ avec ces filtres.';
++        if (focus) {
++            ui('hour').value=slots[0]||'10:00';
++            ui('hour').focus({preventScroll:true});
++            ui('detail').scrollIntoView({block:'nearest'});
++        }
++    }
++    function paintCounts() {
++        if (!snapshot) return;
++        for (const cell of document.querySelectorAll('#calendar td.fc-daygrid-day[data-date]:not(.fc-day-other)')) {
++            const day=cell.dataset.date, row=snapshot.days[day];
++            const top=cell.querySelector('.fc-daygrid-day-top');
++            if (!row || !top || top.querySelector('.rs-count') || !matches(day) || row.state==='past') continue;
++            const count=times(day).length;
++            const check=row.state==='check';
++            const b=button(check?'?':String(count),()=>detail(day),'rs-count '+(check?'rs-check':count?'rs-free':'rs-none'));
++            b.title=label(day)+' · '+(check?'À vérifier':row.state==='limit'?'Hors délai':count+' départ(s) proposé(s)')+' · Voir le détail';
++            b.setAttribute('aria-label',b.title);
++            for (const type of ['pointerdown','mousedown','touchstart']) b.addEventListener(type,e=>e.stopPropagation());
++            top.append(b);
++        }
++    }
++    function repaint() {
++        if (!snapshot) return;
++        cancelAnimationFrame(frame);
++        frame=requestAnimationFrame(paintCounts);
++    }
++    function draw() {
++        const days=[...ui('week').querySelectorAll('input:checked')].length;
++        ui('week').querySelector('summary').textContent='Jours retenus · '+days+'/7';
++        if (!snapshot) return;
++        clearPaint();
++        clearReport();
++        ui('detail').hidden=true;
++        const grid=calendar.view.type.startsWith('timeGrid');
++        const quick=ui('quick');
++        quick.replaceChildren();
++        const events=[],dates=Object.keys(snapshot.days);
++        let count=0,unknown=0;
++        for (const day of dates) {
++            if (!matches(day)) continue;
++            if (snapshot.days[day].state==='check') unknown++;
++            let last;
++            for (const hour of times(day)) {
++                if (++count<=3) quick.append(slot(day,hour));
++                if (!grid) continue;
++                const start=day+'T'+hour;
++                const end=moment.utc(start).add(snapshot.duration,'minutes').format('YYYY-MM-DDTHH:mm');
++                if (last && last.end>=start) last.end=end;
++                else {
++                    last={start,end,allDay:false,display:'background',editable:false,classNames:['rdv-available']};
++                    events.push(last);
++                }
++            }
++        }
++        if (events.length) calendar.addEventSource({id:'rdv-open-source',events});
++        paintCounts();
++        const period=label(dates[0])+' – '+label(dates[dates.length-1]);
++        ui('status').textContent=period+' · '+count+' départ(s)'+(unknown?' · '+unknown+' jour(s) à vérifier':'')+
++            ' · Relevé à '+snapshot.at+' · '+snapshot.zone+' · '+(grid?'Vert = plages proposées':'Nombre = départs · ? = à vérifier');
++        quick.prepend(node('strong',count?'Premiers départs':'Aucun départ vérifié'));
++        quick.append(button('Diagnostic',()=>detail(dates.find(d=>snapshot.days[d].state!=='past')||dates[0]),'btn btn-sm btn-link'));
++    }
++    function refresh() {
++        if (!panel || panel.hidden) return;
++        invalidate();
++        const select=ui('service'), previous=select.value;
++        const provider=providerFilter() && vars('available_providers').find(p=>String(p.id)===el('select-filter-item').value);
++        select.replaceChildren();
++        if (provider) for (const s of vars('available_services')) {
++            if (Number(s.is_private) || !provider.services.some(id=>Number(id)===Number(s.id))) continue;
++            select.add(new Option(s.name+' · '+s.duration+' min',s.id,false,String(s.id)===previous));
++        }
++        const selected=selection();
++        if (!selected) {
++            ui('status').textContent=provider?'Aucun service public associé.':'Choisissez un organisateur dans le sélecteur de l’agenda.';
++            return;
++        }
++        const start=moment(calendar.view.currentStart);
++        const next=ui('period').value==='14';
++        const params={provider_id:selected.pid,service_id:selected.sid,day:start.format(fmt),
++            range:next?'next':'view',days:next?14:moment(calendar.view.currentEnd).diff(start,'days')};
++        ui('status').textContent='Lecture des disponibilités…';
++        timer=setTimeout(()=>read('range',params,result=>{
++            snapshot=result;
++            draw();
++            expiry=setTimeout(()=>{
++                invalidate();
++                ui('status').textContent='Relevé expiré. Actualisez les disponibilités.';
++            },300000);
++        },()=>{invalidate();ui('status').textContent=error;}),200);
++    }
++    function init(fc,create,isProvider) {
++        panel=el('rdv-smart');
++        if (!panel) return;
++        calendar=fc;
++        openForm=create;
++        providerFilter=isProvider;
++        ui('toggle').hidden=false;
++        ui('toggle').onclick=()=>{
++            panel.hidden=!panel.hidden;
++            ui('toggle').setAttribute('aria-expanded',String(!panel.hidden));
++            if (panel.hidden) invalidate(); else refresh();
++        };
++        ui('service').onchange=ui('period').onchange=ui('refresh').onclick=refresh;
++        ui('time').onchange=ui('week').onchange=draw;
++        ui('close').onclick=()=>{clearReport();ui('detail').hidden=true;};
++        ui('date').oninput=()=>detail(ui('date').value,false);
++        ui('hour').oninput=clearReport;
++        ui('analyze').onclick=()=>{
++            const s=selection();
++            if (s) diagnose('report',s.pid,s.sid,ui('date').value,ui('hour').value);
++        };
++    }
++    return {init,selection,refresh,repaint,inline,clearInline};
++})();
 --- a/assets/js/utils/calendar_default_view.js
 +++ b/assets/js/utils/calendar_default_view.js
 @@ -1,5 +1,5 @@
@@ -6421,7 +6844,18 @@
          return {title, start: moment(start).toDate(), end: moment(end).toDate(), allDay: false,
              color, textColor: '#ffffff', editable: false, startEditable: false, durationEditable: false,
              classNames: ['fc-calendar-external', 'fc-layer-' + source], data: {name: title, notes: providerName || ''},
-@@ -140,7 +166,7 @@
+@@ -131,7 +157,9 @@
+         if (!layerResponse || !fullCalendar) return;
+         const response = layerResponse;
+         const visible = selectedLayers();
+-        fullCalendar.getEventSources().forEach(source => source.remove());
++        fullCalendar.getEventSources().forEach(source => {
++            if (source.id !== 'rdv-open-source') source.remove();
++        });
+         let events = [];
+         const localRows = response.appointments || [];
+         if (visible.easyappointments) {
+@@ -140,7 +168,7 @@
              // A linked local appointment is shown as a read-only Baikal mirror
              // only if the journal records its known common revision.
              localRows.filter(row => row.baikal_mirror).forEach(row => {
@@ -6430,7 +6864,7 @@
                      row.start_datetime, row.end_datetime, [row.provider?.first_name, row.provider?.last_name].filter(Boolean).join(' ')));
              });
          }
-@@ -149,22 +175,123 @@
+@@ -149,22 +177,123 @@
          if (visible.easyappointments) {
              events = events.concat(createUnavailabilityEvents(localRestrictions));
              events = events.concat(createBlockedPeriodEvents(response.blocked_periods));
@@ -6559,7 +6993,7 @@
          }
          fullCalendar.addEventSource(events);
          renderLayerStatus(response);
-@@ -172,10 +299,10 @@
+@@ -172,10 +301,10 @@
  
      // Helper Functions
  
@@ -6572,7 +7006,7 @@
          all: {slotMinTime: '00:00', slotMaxTime: '24:00', slotDuration: '01:00', slotLabelInterval:'01:00'},
          detail: {slotMinTime: '00:00', slotMaxTime: '24:00', slotDuration: '00:15', slotLabelInterval:'01:00'},
      };
-@@ -188,8 +315,8 @@
+@@ -188,8 +317,8 @@
      function fitScale() {
          if (!scaleInput || !fullCalendar) return;
          $calendar.attr('data-scale', scaleInput.value);
@@ -6583,7 +7017,7 @@
          fullCalendar.updateSize();
      }
  
-@@ -197,7 +324,7 @@
+@@ -197,7 +326,7 @@
          if (!scaleInput) return;
          let saved;
          try { saved = localStorage.getItem(scaleKey); } catch {}
@@ -6592,7 +7026,7 @@
          $calendar.attr('data-scale', scaleInput.value);
          scaleInput.addEventListener('change', () => {
              const mode = scaleInput.value;
-@@ -208,7 +335,7 @@
+@@ -208,7 +337,7 @@
              });
              requestAnimationFrame(() => {
                  fitScale();
@@ -6601,7 +7035,7 @@
              });
          });
          let handle;
-@@ -216,7 +343,7 @@
+@@ -216,7 +345,7 @@
              cancelAnimationFrame(handle);
              handle = requestAnimationFrame(() => { if (fullCalendar) onWindowResize(); });
          });
@@ -6610,7 +7044,7 @@
              .forEach(el => resize.observe(el));
      }
  
-@@ -518,6 +645,8 @@
+@@ -518,6 +647,8 @@
       * @param {Object} info - FullCalendar event info.
       */
      function onEventClick(info) {
@@ -6619,7 +7053,7 @@
          const $target = $(info.el);
          closePopover();
  
-@@ -835,10 +964,16 @@
+@@ -835,10 +966,21 @@
       * @param {Object} info - FullCalendar click info.
       */
      function onDateClick(info) {
@@ -6631,6 +7065,11 @@
 +        if (!insert.length || insert.is('.disabled,[disabled]') || $appointmentsModal.hasClass('show')) return;
 +        insert.trigger('click');
 +        preselectServiceAndProvider();
++        const preferred=window.RdvSmart?.selection();
++        if (preferred) {
++            $('#select-service').val(preferred.sid).trigger('change');
++            $('#select-provider').val(preferred.pid).trigger('change');
++        }
 +        const service=vars('available_services').find(s=>Number(s.id)===Number($('#select-service').val()));
 +        // FullCalendar displays organizer wall times. Keep the date/hour actually clicked.
 +        const start=info.allDay ? moment(info.dateStr,'YYYY-MM-DD').hour(9) : moment(info.dateStr.slice(0,16),'YYYY-MM-DDTHH:mm');
@@ -6640,7 +7079,7 @@
      }
  
      /**
-@@ -946,7 +1081,10 @@
+@@ -946,7 +1088,10 @@
       * Handle calendar dates change (view render).
       */
      function onDatesSet() {
@@ -6652,7 +7091,15 @@
          if (!$selectFilterItem.val()) return;
  
          refreshCalendarAppointments(
-@@ -1022,11 +1160,11 @@
+@@ -985,6 +1130,7 @@
+ 
+         const generation = ++layerGeneration;
+         layerResponse = null;
++        window.RdvSmart?.refresh();
+         fullCalendar.getEventSources().forEach(source => source.remove());
+         const status = document.getElementById('calendar-layers-status');
+         if (status) status.textContent = layerLabel('Lecture des calendriers…', 'Reading calendars…');
+@@ -1022,11 +1168,11 @@
  
              const prefix = Number(appointment.owavi_local_restore) ? layerLabel('Restauré · local · ', 'Restored · local · ') : '';
              const organisation = appointment.owavi_organisation ? ' · ' + appointment.owavi_organisation : '';
@@ -6666,7 +7113,7 @@
                  classNames: ['fc-layer-easyappointments'].concat(showBaikal && appointment.baikal_mirror ? ['fc-layer-mirror'] : []),
                  start: moment(appointment.start_datetime).toDate(),
                  end: moment(appointment.end_datetime).toDate(),
-@@ -1053,7 +1191,7 @@
+@@ -1053,7 +1199,7 @@
              }
  
              return {
@@ -6675,7 +7122,7 @@
                  start: moment(unavailability.start_datetime).toDate(),
                  end: moment(unavailability.end_datetime).toDate(),
                  allDay: false,
-@@ -1076,7 +1214,7 @@
+@@ -1076,7 +1222,7 @@
          if (!blockedPeriods) return [];
  
          return blockedPeriods.map((blockedPeriod) => ({
@@ -6684,7 +7131,7 @@
              start: moment(blockedPeriod.start_datetime).toDate(),
              end: moment(blockedPeriod.end_datetime).toDate(),
              allDay: true,
-@@ -1334,7 +1472,7 @@
+@@ -1334,7 +1480,7 @@
          // Filter change
          $selectFilterItem.on('change', () => {
              const providerId = $selectFilterItem.val();
@@ -6693,7 +7140,7 @@
  
              if (provider?.timezone) {
                  $('.provider-timezone').text(vars('timezones')[provider.timezone]);
-@@ -1342,7 +1480,9 @@
+@@ -1342,7 +1488,9 @@
  
              $('#insert-working-plan-exception').toggle(isProviderFilter());
              $reloadAppointments.trigger('click');
@@ -6704,7 +7151,7 @@
          });
      }
  
-@@ -1365,7 +1505,7 @@
+@@ -1365,7 +1513,7 @@
                  columnFormat = 'ddd M/D';
                  break;
              default:
@@ -6713,7 +7160,7 @@
          }
          switch (vars('time_format')) {
              case 'military':
-@@ -1377,7 +1517,7 @@
+@@ -1377,7 +1525,7 @@
                  slotTimeFormat = 'h a';
                  break;
              default:
@@ -6722,7 +7169,7 @@
          }
  
          return {columnFormat, timeFormat, slotTimeFormat};
-@@ -1426,35 +1566,42 @@
+@@ -1426,35 +1574,42 @@
      function initialize() {
          const {columnFormat, timeFormat, slotTimeFormat} = getFormatSettings();
          prepareScale();
@@ -6769,7 +7216,15 @@
              },
              buttonText: {
                  today: lang('today'),
-@@ -1472,6 +1619,7 @@
+@@ -1464,6 +1619,7 @@
+             },
+             windowResize: onWindowResize,
+             datesSet: onDatesSet,
++            dayCellDidMount: () => window.RdvSmart?.repaint(),
+             dateClick: onDateClick,
+             eventClick: onEventClick,
+             eventResize: onEventResize,
+@@ -1472,6 +1628,7 @@
          });
  
          fullCalendar.render();
@@ -6777,10 +7232,11 @@
  
          $calendar.data('fullCalendar', fullCalendar);
  
-@@ -1489,14 +1637,15 @@
+@@ -1488,15 +1645,17 @@
+         }
  
          addEventListeners();
- 
+-
 -        // Restore saved filter selection
 -        const savedFilter = window.localStorage.getItem('EasyAppointments.SelectFilterItem');
 -
@@ -6789,6 +7245,8 @@
 -        } else {
 -            $reloadAppointments.trigger('click');
 -        }
++        window.RdvSmart?.init(fullCalendar,onDateClick,isProviderFilter);
++
 +        // Restore only a typed filter. Service and provider IDs can be identical.
 +        const options=Array.from($selectFilterItem[0].options);
 +        const providers=options.filter(o=>o.getAttribute('type')===FILTER_TYPE_PROVIDER);

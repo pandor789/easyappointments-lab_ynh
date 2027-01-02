@@ -393,6 +393,18 @@ class Baikal_acceptance extends EA_Controller
         $bad=Rdv_diagnostic::inspect($testProvider,$service,$date,'14:00');
         $this->verify($good['state']==='ok' && $bad['state']==='busy' && count($good['days'])===7 &&
             count($good['suggestions'])===3 && !str_contains(json_encode($good),'PRIVATE_TITLE'),'Board coverage, privacy or availability failed');
+        $window=Rdv_diagnostic::window($testProvider,$service,$date,62);
+        $this->verify(count($window)===62 && $window[$date]['state']==='ok' &&
+            $window[$date]['times']===$good['days'][0]['times'] && !str_contains(json_encode($window),'PRIVATE_TITLE') &&
+            !in_array('14:00',$window[$date]['times'],true) && in_array('15:00',$window[$date]['times'],true),
+            'Calendar overlay diverges from live diagnosis');
+        foreach ([['2027-02-31',1],[$date,63],[$date,0]] as [$input,$span]) {
+            $invalid=false;
+            try { Rdv_diagnostic::window($testProvider,$service,$input,$span); }
+            catch (InvalidArgumentException $e) { $invalid=true; }
+            $this->verify($invalid,'Bad calendar range accepted');
+        }
+        $this->passed('SMART_CALENDAR_62_DAYS_LIVE_PARITY_PRIVACY_OK');
         $day3=substr($this->day(3),0,10);
         $testProvider['settings']['working_plan']=json_encode([strtolower(date('l',strtotime($day3)))=>
             ['start'=>'09:00','end'=>'17:00','breaks'=>[]]]);
