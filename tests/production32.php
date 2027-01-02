@@ -1,4 +1,5 @@
 <?php
+try {
 // Loaded only inside the disposable CLI test runner.
 assert(is_cli());
 $provider=$this->providers_model->get()[0];
@@ -33,4 +34,5 @@ Outlook_secondary::disconnect($provider);
 assert(count(Outlook_calendar_store::dayIntervals($provider,$day->format('Y-m-d')))===1);
 Outlook_calendar_store::disconnect($provider);
 assert(Outlook_calendar_store::dayIntervals($provider,$day->format('Y-m-d'))===[]);
-echo "THREE_READ_ONLY_SOURCES_OK\n";
+fwrite(STDERR,"THREE_READ_ONLY_SOURCES_OK\n");
+} catch(Throwable $e) { fwrite(STDERR,get_class($e)." ".$e->getMessage()." at ".basename($e->getFile()).":".$e->getLine()."\n");exit(1); }
