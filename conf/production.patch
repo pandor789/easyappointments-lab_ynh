@@ -1548,6 +1548,155 @@
      'jitsi'=>['Jitsi',lang('jitsi_info'),'jitsi_settings','video'],
      'webhooks'=>[lang('webhooks'),lang('webhooks_info'),'webhooks','link'],
      'google_analytics'=>[lang('google_analytics'),lang('google_analytics_info'),'google_analytics_settings','chart-line'],
+--- a/application/views/pages/legal_settings.php
++++ b/application/views/pages/legal_settings.php
+@@ -5,114 +5,57 @@
+ <div id="legal-settings-page" class="container backend-page py-3">
+     <div id="legal-contents">
+         <div class="row">
+-            <div class="col-sm-3">
++            <div class="col-lg-3">
+                 <?php component('settings_nav'); ?>
+             </div>
+-            <div class="col-sm-9">
++            <div class="col-lg-9">
+                 <form>
+                     <fieldset>
+-                        <div class="d-flex justify-content-between align-items-center border-bottom mb-4 py-2">
++                        <div class="legal-heading">
+                             <h4 class="mb-0 fw-light">
+                                 <?= lang('legal_contents') ?>
+                             </h4>
+ 
+                             <?php if (can('edit', PRIV_SYSTEM_SETTINGS)): ?>
+-                                <button type="button" id="save-settings" class="btn btn-primary">
++                                <button type="button" disabled id="save-settings" class="btn btn-primary">
+                                     <i class="fas fa-check-square me-2"></i>
+                                     <?= lang('save') ?>
+                                 </button>
+                             <?php endif; ?>
+                         </div>
+ 
+-                        <div class="row">
+-                            <div class="col-12">
+-                                <h5 class="mb-3 fw-light"><?= lang('cookie_notice') ?></h5>
+ 
+-                                <div class="form-check form-switch mb-3">
+-                                    <input class="form-check-input display-switch" type="checkbox"
+-                                           id="display-cookie-notice">
+-                                    <label class="form-check-label" for="display-cookie-notice">
+-                                        <?= lang('display_cookie_notice') ?>
+-                                    </label>
+-                                </div>
+-
+-                                <div class="mb-5">
+-                                    <label class="form-label"
+-                                           for="cookie-notice-content"><?= lang('cookie_notice_content') ?></label>
+-                                    <textarea id="cookie-notice-content" cols="30" rows="10" class="mb-3"></textarea>
+-                                </div>
+-
+-                                <h5 class="mb-3 fw-light"><?= lang('terms_and_conditions') ?></h5>
+-
+-                                <div class="form-check form-switch mb-3">
+-                                    <input class="form-check-input display-switch" type="checkbox"
+-                                           id="display-terms-and-conditions">
+-                                    <label class="form-check-label" for="display-terms-and-conditions">
+-                                        <?= lang('display_terms_and_conditions') ?>
+-                                    </label>
+-                                </div>
+-
+-                                <div class="mb-5">
+-                                    <label class="form-label"
+-                                           for="terms-and-conditions-content"><?= lang(
+-                                               'terms_and_conditions_content',
+-                                           ) ?></label>
+-                                    <textarea id="terms-and-conditions-content" cols="30" rows="10"
+-                                              class="mb-3"></textarea>
+-                                </div>
+-
+-                                <h5 class="mb-3 fw-light"><?= lang('privacy_policy') ?></h5>
+-
+-                                <div class="form-check form-switch mb-3">
+-                                    <input class="form-check-input display-switch" type="checkbox"
+-                                           id="display-privacy-policy">
+-                                    <label class="form-check-label" for="display-privacy-policy">
+-                                        <?= lang('display_privacy_policy') ?>
+-                                    </label>
+-                                </div>
+-
+-                                <div class="mb-5">
+-                                    <label class="form-label"
+-                                           for="privacy-policy-content"><?= lang('privacy_policy_content') ?></label>
+-                                    <textarea id="privacy-policy-content" cols="30" rows="10" class="mb-3"></textarea>
+-                                </div>
+-
+-                                <h5 class="mb-3 fw-light"><?= lang('legal_notice') ?></h5>
+-
+-                                <div class="mb-5">
+-                                    <label class="form-label" for="legal-notice-url"><?= lang(
+-                                        'legal_notice_url',
+-                                    ) ?></label>
+-                                    <input type="url" id="legal-notice-url" class="form-control" placeholder="https://...">
+-                                    <div class="form-text text-muted small">
+-                                        <?= lang('legal_notice_url_hint') ?>
++                        <div class="legal-sections">
++                            <?php foreach (['cookie_notice'=>'cookie-notice','terms_and_conditions'=>'terms-and-conditions','privacy_policy'=>'privacy-policy'] as $name=>$slug): ?>
++                            <section aria-labelledby="<?= $slug ?>-title" class="legal-sheet">
++                                <div class="legal-row">
++                                    <h5 id="<?= $slug ?>-title"><?= lang($name) ?></h5>
++                                    <div class="form-check form-switch">
++                                        <input class="form-check-input display-switch" type="checkbox" role="switch" id="display-<?= $slug ?>">
++                                        <label class="form-check-label" for="display-<?= $slug ?>"><?= lang('display_'.$name) ?></label>
+                                     </div>
+                                 </div>
+-
+-                                <h5 class="mb-3 fw-light"><?= lang('imprint') ?></h5>
+-
+-                                <div class="mb-5">
+-                                    <label class="form-label" for="imprint-url"><?= lang('imprint_url') ?></label>
+-                                    <input type="url" id="imprint-url" class="form-control" placeholder="https://...">
+-                                    <div class="form-text text-muted small">
+-                                        <?= lang('imprint_url_hint') ?>
+-                                    </div>
+-                                </div>
+-
+-                                <h5 class="mb-3 fw-light"><?= lang('data_retention') ?></h5>
+-
+-                                <div class="mb-3">
+-                                    <label class="form-label" for="data-retention-days"><?= lang(
+-                                        'data_retention_days',
+-                                    ) ?></label>
+-                                    <input type="number" id="data-retention-days" class="form-control" min="0" placeholder="0">
+-                                    <div class="form-text text-muted small">
+-                                        <?= lang('data_retention_days_hint') ?>
+-                                    </div>
+-                                </div>
++                                <label id="<?= $slug ?>-label" class="form-label" for="<?= $slug ?>-content"><?= lang($name.'_content') ?></label>
++                                <textarea id="<?= $slug ?>-content" class="form-control" rows="4"></textarea>
++                            </section>
++                            <?php endforeach; ?>
++                        </div>
++                        <section class="legal-links legal-sheet">
++                            <?php foreach (['legal_notice'=>'legal-notice','imprint'=>'imprint'] as $name=>$slug): ?>
++                            <div>
++                                <h5><?= lang($name) ?></h5>
++                                <label class="form-label" for="<?= $slug ?>-url"><?= lang($name.'_url') ?></label>
++                                <input type="url" id="<?= $slug ?>-url" class="form-control" placeholder="https://…" aria-describedby="<?= $slug ?>-hint">
++                                <div class="form-text" id="<?= $slug ?>-hint"><?= lang($name.'_url_hint') ?></div>
+                             </div>
+-                        </div>
+-
++                            <?php endforeach; ?>
++                            <div class="legal-retention">
++                                <h5><?= lang('data_retention') ?></h5>
++                                <label class="form-label" for="data-retention-days"><?= lang('data_retention_days') ?></label>
++                                <input type="number" id="data-retention-days" class="form-control" min="0" placeholder="0" aria-describedby="retention-hint">
++                                <div class="form-text" id="retention-hint"><?= lang('data_retention_days_hint') ?></div>
++                            </div>
++                        </section>
+                     </fieldset>
+                 </form>
+             </div>
 --- a/application/views/pages/outlook_settings.php
 +++ b/application/views/pages/outlook_settings.php
 @@ -2,6 +2,7 @@
@@ -1600,7 +1749,7 @@
                              <label class="form-label" for="outlook-calendar-name"><?= $t('Nom du calendrier affiché', 'Displayed calendar name') ?></label>
                              <div class="input-group">
                                  <input class="form-control" id="outlook-calendar-name" name="calendar_name" maxlength="60" value="<?= e($status['name'] ?? 'Outlook') ?>">
-@@ -75,29 +83,20 @@
+@@ -75,16 +83,16 @@
                          <?php if ($status['last_error']): ?><p class="text-warning mt-3 mb-0"><?= $t('Dernière actualisation en échec.', 'Last refresh failed.') ?></p><?php endif; ?>
                          <form method="post" action="<?= site_url('outlook_settings/refresh') ?>" class="mt-3">
                              <input type="hidden" name="<?= e($csrfName) ?>" value="<?= e($csrfToken) ?>">
@@ -1621,23 +1770,21 @@
                      <label class="form-label" for="outlook-ics-url"><?= $t('Lien ICS publié depuis Outlook', 'Published Outlook ICS link') ?></label>
                      <input class="form-control" type="password" id="outlook-ics-url" name="ics_url" autocomplete="new-password" maxlength="4096" required>
                      <p class="form-text"><?= $t('Collez le lien HTTPS ICS, et non le lien HTML. Ce lien donne accès au calendrier : il est confidentiel, chiffré sur le serveur et jamais réaffiché.', 'Paste the HTTPS ICS link, not an HTML link. It grants calendar access: it is confidential, encrypted on the server and never displayed again.') ?></p>
--                    <div><button class="btn btn-primary"><?= $t('Vérifier et connecter', 'Verify and connect') ?></button></div>
--                </form>
--                <?php if ($status['enabled']): ?>
--                    <form method="post" action="<?= site_url('outlook_settings/disconnect') ?>" class="card card-body">
+@@ -92,9 +100,9 @@
+                 </form>
+                 <?php if ($status['enabled']): ?>
+                     <form method="post" action="<?= site_url('outlook_settings/disconnect') ?>" class="card card-body">
 -                        <h5><?= $t('Déconnecter Outlook', 'Disconnect Outlook') ?></h5>
--                        <input type="hidden" name="<?= e($csrfName) ?>" value="<?= e($csrfToken) ?>">
++                        <h5><?= $t('Déconnecter ce calendrier', 'Disconnect Outlook') ?></h5>
+                         <input type="hidden" name="<?= e($csrfName) ?>" value="<?= e($csrfToken) ?>">
 -                        <input type="hidden" name="provider_id" value="<?= $selected ?>">
--                        <p class="form-text"><?= $t('Retire les occupations Outlook du calcul des disponibilités. Ne modifie aucun calendrier externe.', 'Removes Outlook occupancy from availability. Does not modify any external calendar.') ?></p>
--                        <div class="form-check mb-3"><input type="checkbox" class="form-check-input" required name="confirm_disconnect" value="1" id="outlook-confirm"><label class="form-check-label" for="outlook-confirm"><?= $t('Confirmer le retrait de cette source', 'Confirm removing this source') ?></label></div>
--                        <div><button class="btn btn-outline-danger"><?= $t('Déconnecter', 'Disconnect') ?></button></div>
-+                    <div><button class="btn btn-outline-danger"><?= $t('Déconnecter', 'Disconnect') ?></button></div>
-                     </form>
-                 <?php endif; ?>
-             <?php endif; ?>
++                        <input type="hidden" name="slot" value="<?= e($slot) ?>"><input type="hidden" name="provider_id" value="<?= $selected ?>">
+                         <p class="form-text"><?= $t('Retire les occupations Outlook du calcul des disponibilités. Ne modifie aucun calendrier externe.', 'Removes Outlook occupancy from availability. Does not modify any external calendar.') ?></p>
+                         <div class="form-check mb-3"><input type="checkbox" class="form-check-input" required name="confirm_disconnect" value="1" id="outlook-confirm"><label class="form-check-label" for="outlook-confirm"><?= $t('Confirmer le retrait de cette source', 'Confirm removing this source') ?></label></div>
+                         <div><button class="btn btn-outline-danger"><?= $t('Déconnecter', 'Disconnect') ?></button></div>
 --- /dev/null
 +++ b/assets/css/rdv32.css
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,107 @@
 +/* Production 32. Keep input hit areas and tab order intact. */
 +:is(#filter-providers,#filter-admins,#filter-secretaries)>form{display:none!important}
 +.backend-page{--rdv-border:var(--bs-border-color,#dce5ef);font-size:.91rem;line-height:1.42}
@@ -1714,6 +1861,37 @@
 +#rdv-unverified li{display:flex;align-items:center;justify-content:space-between;gap:.55rem;flex-wrap:wrap;border-top:1px solid var(--bs-border-color);padding:.5rem .15rem;overflow-wrap:anywhere}
 +#rdv-unverified button{min-height:38px;min-width:6.5rem}
 +#rdv-busy-notice{border-inline-start:3px solid var(--bs-primary);padding:.38rem .8rem;background:var(--bs-tertiary-bg)}
++
++/* Settings navigation and responsive legal content. */
++.backend-page #settings-nav{gap:.22rem}
++.backend-page #settings-nav .nav-item{margin:0!important}
++.backend-page #settings-nav .nav-link{color:var(--bs-body-color,#193352)!important;font-size:.885rem;line-height:1.35;padding:.65rem .6rem!important;border-radius:.58rem;background:transparent!important;text-align:center;overflow-wrap:anywhere}
++.backend-page #settings-nav .nav-link:hover,.backend-page #settings-nav .nav-link:focus-visible{background:var(--bs-tertiary-bg,#f0f5fb)!important;text-decoration:underline}
++.backend-page #settings-nav .nav-link[aria-current=page]{background:#e8f1ff!important;color:#123e7a!important;font-weight:650;box-shadow:inset 3px 0 #2261bf}
++#legal-contents :is(form,fieldset,.legal-sheet,.legal-sections,.legal-links,.legal-links>div){min-width:0}
++#legal-contents :is(.legal-heading,.legal-row){display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between!important;gap:.45rem 1rem;margin-bottom:.75rem}
++#legal-contents h4,#legal-contents h5{margin:0!important;text-align:start!important;font-weight:650!important}
++#legal-contents h5{font-size:1rem}
++#legal-contents .legal-sheet{padding:clamp(.8rem,2vw,1.15rem);margin-bottom:.8rem;border:1px solid var(--bs-border-color,#d7e1ed);border-radius:.85rem;background:var(--bs-body-bg,#fff);text-align:left}
++#legal-contents .form-check{margin:0;min-height:1.65rem;line-height:1.55}
++#legal-contents .form-check-label{cursor:pointer;font-size:.86rem}
++#legal-contents .form-label{display:block;margin:0 0 .4rem;font-size:.84rem;color:var(--bs-secondary-color,#526681)}
++#legal-contents textarea{display:block;width:100%;margin:0;resize:vertical;min-height:7rem}
++#legal-contents .trumbowyg-box{margin:0;width:100%;min-height:0;border-radius:.55rem;border-color:var(--bs-border-color);background:#fff;color:#152e4c}
++#legal-contents .trumbowyg-box:not(.trumbowyg-fullscreen) .trumbowyg-editor{min-height:6.5rem!important;height:7.25rem;overflow:auto;resize:vertical;padding:.7rem 1rem;line-height:1.52;font-size:.94rem;overflow-wrap:anywhere}
++#legal-contents .trumbowyg-button-pane{border-radius:.5rem .5rem 0 0;background:#f3f7fc;min-width:0;display:flex;flex-wrap:wrap;padding:0!important}
++#legal-contents .trumbowyg-button-pane .trumbowyg-button-group{margin:0}
++#legal-contents .trumbowyg-box:focus-within{outline:2px solid #477fd1;outline-offset:1px}
++#legal-contents .legal-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:1rem}
++#legal-contents .legal-links h5{margin-bottom:.5rem!important}
++#legal-contents .legal-retention{grid-column:1/-1}
++#legal-contents #data-retention-days{max-width:10rem}
++@media(max-width:991px){
++#legal-contents #settings-nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));margin-bottom:1rem}
++#legal-contents #settings-nav .nav-link{padding:.44rem!important;font-size:.82rem}
++#legal-contents .legal-row{align-items:flex-start;flex-direction:column}
++#legal-contents .trumbowyg-button-pane button{width:33px;height:37px}
++}
 --- a/assets/js/components/appointments_modal.js
 +++ b/assets/js/components/appointments_modal.js
 @@ -224,7 +224,50 @@
@@ -1983,6 +2161,119 @@
                  'Disconnect this calendar? Existing events will not be deleted on Baikal. Pending operations may prevent disconnection.'))) return;
              run(async () => {
                  requireSuccess(await App.Http.Caldav.disableProviderSync($provider.val()));
+--- a/assets/js/pages/legal_settings.js
++++ b/assets/js/pages/legal_settings.js
+@@ -33,13 +33,13 @@
+      */
+     function isInvalid() {
+         try {
+-            $('#legal-settings .is-invalid').removeClass('is-invalid');
++            $('#legal-contents .is-invalid').removeClass('is-invalid');
+ 
+             // Validate required fields.
+ 
+             let missingRequiredFields = false;
+ 
+-            $('#legal-settings .required').each((index, requiredField) => {
++            $('#legal-contents .required').each((index, requiredField) => {
+                 const $requiredField = $(requiredField);
+ 
+                 if (!$requiredField.val()) {
+@@ -66,7 +66,7 @@
+             }
+ 
+             if (legalSetting.name === 'cookie_notice_content') {
+-                $cookieNoticeContent.trumbowyg('html', legalSetting.value);
++                setContent($cookieNoticeContent, legalSetting.value);
+             }
+ 
+             if (legalSetting.name === 'display_terms_and_conditions') {
+@@ -74,7 +74,7 @@
+             }
+ 
+             if (legalSetting.name === 'terms_and_conditions_content') {
+-                $termsAndConditionsContent.trumbowyg('html', legalSetting.value);
++                setContent($termsAndConditionsContent, legalSetting.value);
+             }
+ 
+             if (legalSetting.name === 'display_privacy_policy') {
+@@ -82,7 +82,7 @@
+             }
+ 
+             if (legalSetting.name === 'privacy_policy_content') {
+-                $privacyPolicyContent.trumbowyg('html', legalSetting.value);
++                setContent($privacyPolicyContent, legalSetting.value);
+             }
+ 
+             if (legalSetting.name === 'legal_notice_url') {
+@@ -109,7 +109,7 @@
+ 
+         legalSettings.push({
+             name: 'cookie_notice_content',
+-            value: $cookieNoticeContent.trumbowyg('html'),
++            value: getContent($cookieNoticeContent),
+         });
+ 
+         legalSettings.push({
+@@ -119,7 +119,7 @@
+ 
+         legalSettings.push({
+             name: 'terms_and_conditions_content',
+-            value: $termsAndConditionsContent.trumbowyg('html'),
++            value: getContent($termsAndConditionsContent),
+         });
+ 
+         legalSettings.push({
+@@ -129,7 +129,7 @@
+ 
+         legalSettings.push({
+             name: 'privacy_policy_content',
+-            value: $privacyPolicyContent.trumbowyg('html'),
++            value: getContent($privacyPolicyContent),
+         });
+ 
+         legalSettings.push({
+@@ -170,16 +170,32 @@
+     /**
+      * Initialize the module.
+      */
++    function setContent(field,value) {
++        if(field.data('trumbowyg')) field.trumbowyg('html',value || '');
++        else field.val(value || '');
++    }
++
++    function getContent(field) {
++        return field.data('trumbowyg') ? field.trumbowyg('html') : field.val();
++    }
++
+     function initialize() {
+-        App.Utils.UI.initializeTextEditor($cookieNoticeContent);
+-        App.Utils.UI.initializeTextEditor($termsAndConditionsContent);
+-        App.Utils.UI.initializeTextEditor($privacyPolicyContent);
+-
+-        const legalSettings = vars('legal_settings');
+-
++        for (const field of [$cookieNoticeContent,$termsAndConditionsContent,$privacyPolicyContent]) {
++            if (typeof $.fn.trumbowyg!=='function') continue;
++            App.Utils.UI.initializeTextEditor(field,{
++                btns:[['strong','em','underline'],['unorderedList','orderedList'],['link'],['removeformat'],['fullscreen']],
++                autogrow:false, btnsDef:{}, fixedBtnPane:false
++            });
++            field.closest('.legal-sheet').find('.trumbowyg-editor').attr({
++                'aria-labelledby':field.attr('id').replace('-content','-label'),
++                'role':'textbox','aria-multiline':'true'
++            });
++        }
++        const legalSettings=vars('legal_settings');
++        if(!Array.isArray(legalSettings)) return;
+         deserialize(legalSettings);
+-
+-        $saveSettings.on('click', onSaveSettingsClick);
++        $saveSettings.prop('disabled',false).on('click', onSaveSettingsClick);
++        $('#legal-contents form').on('submit',event=>event.preventDefault());
+     }
+ 
+     document.addEventListener('DOMContentLoaded', initialize);
 --- a/assets/js/utils/calendar_default_view.js
 +++ b/assets/js/utils/calendar_default_view.js
 @@ -1,5 +1,5 @@

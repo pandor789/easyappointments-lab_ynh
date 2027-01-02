@@ -78,6 +78,26 @@ const {chromium}=require('playwright-core'), assert=require('node:assert/strict'
    assert.equal(await page.locator('[href*="slot=dav2"]').count(),0);
    await page.goto(base+'outlook_settings?slot=outlook2');await page.waitForSelector('#outlook-ics-url');
    console.log('SOURCE_FORMS_OK',w);
+   await page.goto(base+'legal_settings');
+   await page.waitForSelector('#save-settings:enabled');
+   const contents=page.locator('.legal-sheet .trumbowyg-editor');
+   assert.equal(await contents.count(),3);
+   assert(await page.evaluate(()=>[...document.querySelectorAll('.legal-sections section')].every(sheet=>{
+     const edit=sheet.querySelector('.trumbowyg-editor').getBoundingClientRect();
+     const label=sheet.querySelector('.form-label').getBoundingClientRect();
+     return label.bottom<=edit.top && edit.width>sheet.clientWidth*.75 && edit.left>=0 && edit.right<=innerWidth+1;
+   })));
+   if(w===1440){
+     await contents.first().fill('Essai technique 34');
+     await page.check('#display-cookie-notice');
+     const [answer]=await Promise.all([page.waitForResponse(r=>r.url().includes('legal_settings/save')),page.click('#save-settings')]);
+     assert(answer.ok());
+     await page.reload();
+   }
+   await page.waitForSelector('#save-settings:enabled');
+   assert((await contents.first().innerText()).includes('Essai technique 34'));
+   assert(await page.isChecked('#display-cookie-notice'));
+   console.log('LEGAL_EDITOR_OK',w);
   }
   assert.deepEqual(errors,[]);
  }catch(e){console.error(e.message.slice(0,420),page.url(),await page.locator('#rdv-slots').allTextContents(),(await page.locator('body').innerText()).slice(0,540));process.exitCode=1}
