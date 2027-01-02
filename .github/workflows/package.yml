@@ -48,7 +48,7 @@ jobs:
               assert required <= names, required - names
               assert {"application/libraries/Mail_attempt.php","application/migrations/075_create_mail_attempts.php","application/controllers/Mail_center.php","application/views/pages/mail_center.php"} <= names
               assert b"mail_center" in archive.read("application/views/components/settings_nav.php")
-              assert b"~ynh30" in archive.read("application/config/app.php")
+              assert b"~ynh31" in archive.read("application/config/app.php")
               assert "application/libraries/Appointment_delivery.php" in names
               assert b"resend_confirmation" in archive.read("application/controllers/Calendar.php")
               assert b"rdv-resend" in archive.read("assets/js/components/appointments_modal.min.js")
@@ -69,6 +69,11 @@ jobs:
               assert b"other-integrations" in archive.read("application/views/pages/integrations.php")
               assert b"Mirotalk_booking::base" in archive.read("application/controllers/Mirotalk_settings.php")
               assert b"journal-clear" in archive.read("application/views/pages/mail_center.php")
+              assert "application/libraries/Appointment_calendar.php" in names
+              assert b"Appointment_calendar::filename" in archive.read("application/controllers/Booking_confirmation.php")
+              assert b"Appointment_calendar::filename" in archive.read("application/libraries/Email_messages.php")
+              assert b"booking-domain" in archive.read("application/views/pages/owavi_booking.php")
+              assert b"Appointment_calendar::google" in archive.read("application/libraries/Appointment_letter.php")
               assert b"visibleSender" in archive.read("application/libraries/Ynh_mail.php")
               assert b"rdv-preview-from" in archive.read("assets/js/pages/rdv_operations.min.js")
               assert b"rdv-external-probe" in archive.read("application/views/pages/mail_center.php")

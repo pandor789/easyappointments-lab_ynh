@@ -1,3 +1,7 @@
+### Calendar invitations
+
+Client invitations and downloads include the customer surname and customer-local start time in the filename. Use one import method only to avoid duplicates. Google Calendar drafts contain the appointment title and times from the message only. Reminders contain links without a second invitation.
+
 Complete setup at https://__DOMAIN__/ and create your administrator account.
 
 On rdv-test.owavi.com the YunoHost profile now displays rdv@owavi.com by default. The SMTP envelope and technical account are unchanged. Existing external relay settings take precedence.

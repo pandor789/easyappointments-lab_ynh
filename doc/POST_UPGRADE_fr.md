@@ -1,3 +1,11 @@
+### Invitations et calendriers
+
+La mention owavi.com précède « Prise de rendez-vous ». Les confirmations, renvois et modifications destinés au client joignent une invitation, par exemple `RDV_toto_2027_01_02_13h30.ics`. Le téléchargement utilise le même format de nom avec le créneau actuel, dans le fuseau du client. L’invitation et le téléchargement partagent le même identifiant de rendez-vous. La pièce jointe conserve les participants. Le téléchargement personnel ne les ajoute pas.
+
+Les courriels clients proposent le fichier ICS, un brouillon Google Agenda et la gestion du rendez-vous. Le rappel propose les liens sans nouvelle pièce jointe. Choisissez un seul mode d’ajout pour éviter les doublons. Le lien Google Agenda contient seulement le titre et les horaires du message. Il ne contient ni adresse, ni lien de gestion, ni lien de visioconférence. Après un déplacement, utilisez le dernier courriel. L’ajout manuel dans Google Agenda ne suit pas les déplacements. La page de confirmation conserve son réglage d’affichage Google Agenda.
+
+Le nom du fichier contient désormais le nom de famille. Évitez les téléchargements dans un répertoire partagé. Le flux ICS par organisateur et les identifiants Baïkal restent inchangés.
+
 Les tâches conservent leur état antérieur. Les opérations déjà actives peuvent reprendre immédiatement.
 
 Sur rdv-test.owavi.com, le profil YunoHost affiche par défaut rdv@owavi.com. L’enveloppe SMTP et le compte technique restent inchangés. Un relais externe déjà enregistré reste prioritaire.
